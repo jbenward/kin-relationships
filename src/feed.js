@@ -1,6 +1,7 @@
 // The one place that shares data with other apps. Today: the account's shared folder (works on your own
 // account only; a copy from the App Library cannot reach it, so every call fails soft). Later: a server.
 import * as k from './kin.js';
+import { syncPut } from './sync.js';
 
 export const FEED_DIR = 'shared/relationships';
 
@@ -12,11 +13,20 @@ const folder = {
   },
 };
 
-// A server would replace this: same publish(kinId, snapshot), sent to the person's own endpoint.
+// Folder first (own account), then the sync server (any account, scrambled before it leaves). Either may fail soft.
+const sync = {
+  name: 'sync',
+  publish(kinId, snapshot) {
+    try { folder.publish(kinId, snapshot); } catch { /* a Library copy has no shared folder */ }
+    syncPut('relationships', kinId, 'relationships', safeId(kinId), snapshot);
+  },
+};
+const safeId = (id) => String(id).replace(/[^A-Za-z0-9_-]/g, '_');
+
 const off = { name: 'off', publish() {} };
 
 export function makeFeed(mode) {
-  return mode === 'off' ? off : folder;
+  return mode === 'off' ? off : mode === 'sync' ? sync : folder;
 }
 
 /** Never throws: a feed that can't be reached must not stop a run. */

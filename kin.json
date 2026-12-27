@@ -126,6 +126,7 @@
   ],
   "grants": [
     "kin:read",
-    "chat:read:3"
+    "chat:read:3",
+    "net:kin-sync.kinapps-sync.workers.dev"
   ]
 }

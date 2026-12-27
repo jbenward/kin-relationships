@@ -189,6 +189,7 @@ export function main(raw) {
   } catch {
     return k.end('Could not read the trigger.', { failed: true });
   }
+  process.env.KIN_SYNC_SRC = msg.trigger === 'action' ? 'user' : 'auto';
   try {
     if (msg.trigger === 'schedule') return onSchedule();
     if (msg.trigger === 'action') {
