@@ -2,8 +2,6 @@
 import * as E from './lib/engine.js';
 import * as A from './lib/aliases.js';
 import * as T from './lib/transfer.js';
-import { makeKey, normalizeKey } from './lib/synckey.js';
-import { syncCard } from './lib/syncui.js';
 import * as SP from './lib/syncpanel.js';
 
 
@@ -150,7 +148,7 @@ function mock(msg) {
 }
 
 // ---------- State ----------
-const app = { aliases: [], pasteBox: false, kins: [], kinId: null, cfg: E.normalizeConfig(null), st: E.normalizeState(null), tab: 'now', busy: false, loaded: false, syncKey: null, syncReveal: false, sharing: E.defaultSharing() };
+const app = { aliases: [], pasteBox: false, kins: [], kinId: null, cfg: E.normalizeConfig(null), st: E.normalizeState(null), tab: 'now', busy: false, loaded: false, sharing: E.defaultSharing() };
 const kinName = () => app.kins.find((k) => k.id === app.kinId)?.name || 'your Kin';
 
 async function loadKin(id) {
@@ -161,7 +159,6 @@ async function loadKin(id) {
     const cfg = await readFile(paths(id).config, null);
     const st = await readFile(paths(id).state, null);
     app.aliases = A.readAliasFile(await readFile('aliases.json', null));
-    app.syncKey = normalizeKey((await readFile('sync/key.json', null))?.key);
     app.sharing = E.normalizeSharing(await readFile('sharing.json', null));
     if (app.kinId !== id) return;
     app.cfg = E.normalizeConfig(cfg);
@@ -248,9 +245,9 @@ function viewTimeline() {
 function viewBringIn() {
   const you = A.liveAliases(app.aliases);
   return `<div class="card"><h2>Bring in from your other apps</h2>
-    <p class="muted small">Press <b>Copy everything</b> in The Other Life of a Kin (or Random Events, Secrets, Secrets), then <b>Paste</b> here. Your own names are never added as people in her life.</p>
+    ${panel.key ? '<p class="muted small">Sync is on, so people and characters come in from your other apps by themselves. Press <b>Sync now</b> in Settings to fetch the latest.</p>' : `<p class="muted small">Press <b>Copy everything</b> in The Other Life of a Kin (or Random Events, Secrets, Secrets), then <b>Paste</b> here. Your own names are never added as people in her life.</p>
     <div class="row"><button class="btn primary" data-paste>Paste</button><button class="btn" data-pull>Pull from shared folder</button><button class="btn" data-copy>Copy everything</button></div>
-    ${app.pasteBox ? `<p class="small muted" style="margin:8px 0 4px">This device won't let the app read the clipboard directly. ${esc(T.pasteHint())}: it imports as soon as it lands.</p><textarea id="pasteTarget" placeholder="Paste here"></textarea>` : ''}
+    ${app.pasteBox ? `<p class="small muted" style="margin:8px 0 4px">This device won't let the app read the clipboard directly. ${esc(T.pasteHint())}: it imports as soon as it lands.</p><textarea id="pasteTarget" placeholder="Paste here"></textarea>` : ''}`}
     <h3 style="margin-top:12px">You (the person she chats with)</h3>
     ${you.length ? you.map((a) => `<div class="row" data-aid="${esc(a.id)}"><span class="grow"><b>${esc(a.name)}</b>${a.fullName ? ` <span class="muted small">${esc(a.fullName)}</span>` : ''}${a.aka ? ` <span class="muted small">also ${esc(a.aka)}</span>` : ''}</span><button class="btn ghost danger" data-del-alias>Remove</button></div>`).join('') : '<p class="muted small">No names yet. Paste brings them in, or add one below. She is told these are you, never someone in her life.</p>'}
     <div class="row"><input type="text" id="newAlias" class="grow" maxlength="60" placeholder="Your name, e.g. Ben"><button class="btn" data-add-alias>Add</button></div></div>`;
@@ -292,14 +289,13 @@ function viewSettings() {
       ${num('stageGapHours', 'Hours before a storyline moves on')}
       ${num('maxPerWeek', 'Most things per week')}
       ${num('maxActive', 'Most open storylines')}</div>
-    <div class="card"><h2>Sharing with other apps: all Kins</h2>
+    <div class="card"><h2>Sharing storylines: all Kins</h2>
       <p class="small muted">The setting every Kin follows unless you change it for one Kin below.</p>
       ${feedOptions('gfeed', app.sharing.feed)}</div>
-    <div class="card"><h2>Sharing with other apps: ${esc(kinName())}</h2>
+    <div class="card"><h2>Sharing storylines: ${esc(kinName())}</h2>
       <label class="opt"><input type="radio" name="feed" value="global" ${s.feed === 'global' ? 'checked' : ''}> <span><b>Use the setting for all Kins</b><br><span class="muted small">Currently: ${esc(FEED_LABEL[app.sharing.feed])}.</span></span></label>
       ${feedOptions('feed', s.feed)}</div>
     <div id="syncHost"></div>
-    ${syncCard(app.syncKey, { reveal: app.syncReveal, what: "her storylines and people" })}
     <div class="card"><p class="small muted">This app reads only when you last chatted (never what was said). It asks ${esc(kinName())} one short question a few times a day, only when a level is on.</p></div>`;
 }
 
@@ -313,7 +309,8 @@ function render() {
 
 // People and characters shared with your other apps through the sync server (never storylines or secrets).
 const panel = SP.makePanel({
-  hideKey: true,
+  onChange: (on) => { if (!!on !== !!app.syncOn) { app.syncOn = !!on; if (app.tab === 'people') render(); } },
+  onKey: async (key) => { if (key && app.sharing.feed === 'folder') await saveSharing('sync'); if (!key && app.sharing.feed === 'sync') await saveSharing('folder'); },
   read: (p, f) => readFile(p, f), write: (p, v) => writeFile(p, v), toast: (m) => toast(m),
   kins: () => app.kins, kinId: () => app.kinId,
   runAction: (n) => runAction(n, {}).catch(() => ({ ok: false })),
@@ -326,6 +323,7 @@ async function startSync() {
   if (syncStarted) return;
   syncStarted = true;
   await SP.loadPanel(panel);
+  render();
   if (panel.key && (await SP.applyInbox(panel))) render();
 }
 
@@ -424,17 +422,6 @@ view.addEventListener('click', async (e) => {
     await saveAliases(app.aliases.map((a) => (a.id === id ? { ...a, deleted: true, updatedAt: new Date().toISOString() } : a)));
     return render();
   }
-  if (t.hasAttribute('data-sync-make')) { app.syncKey = makeKey(); app.syncReveal = true; await writeFile('sync/key.json', { key: app.syncKey }); if (app.sharing.feed === 'folder') await saveSharing('sync'); return render(); }
-  if (t.hasAttribute('data-sync-use')) {
-    const k = normalizeKey(document.getElementById('syncIn').value);
-    if (!k) return toast("That doesn't look like a sync key. It is 25 letters and numbers.");
-    app.syncKey = k; app.syncReveal = false;
-    await writeFile('sync/key.json', { key: k });
-    if (app.sharing.feed === 'folder') await saveSharing('sync');
-    return render();
-  }
-  if (t.hasAttribute('data-sync-show')) { app.syncReveal = !app.syncReveal; return render(); }
-  if (t.hasAttribute('data-sync-forget')) { app.syncKey = null; app.syncReveal = false; await writeFile('sync/key.json', {}); if (app.sharing.feed === 'sync') await saveSharing('folder'); return render(); }
   if (t.dataset.act) return act(t.dataset.act, t.dataset.id ? { id: t.dataset.id } : {});
   if (t.dataset.tabGo) { app.tab = t.dataset.tabGo; return render(); }
   if (t.hasAttribute('data-pause')) { app.cfg.settings.paused = !app.cfg.settings.paused; saveCfg(); return render(); }
