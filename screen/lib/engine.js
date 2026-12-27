@@ -203,6 +203,8 @@ export function applyDevelopment(st, dev, now = Date.now()) {
     if (dev.kind === 'advance') { thread.stage += 1; thread.lastStageAt = at; } else thread.status = 'closed';
     for (const p of dev.people) if (!thread.people.includes(p)) thread.people.push(p);
     if (dev.secret) thread.secret = true;
+    // Once an affair is found out it is no longer a secret, so it may appear in the shared feed.
+    if (thread.category === 'infidelity' && stageName(thread) === 'found out') thread.secret = false;
   }
   const entry = { id: newId('e'), at, threadId: thread.id, kind: dev.kind, category: thread.category, stage: stageName(thread), mood: dev.mood, people: dev.people, secret: !!thread.secret, text: dev.text, status: 'live' };
   st.timeline.push(entry);

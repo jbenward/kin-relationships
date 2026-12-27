@@ -114,3 +114,19 @@ test('parseBond', () => {
   assert.deepEqual(E.parseBond('dating | We are getting closer'), { stage: 'dating', note: 'We are getting closer' });
   assert.equal(E.parseBond('unclear'), null);
 });
+
+test('an affair that is found out leaves the secret state, so the feed can carry it', () => {
+  const c = cfgAt('full'); c.bond.stage = 'serious';
+  const st = E.defaultState();
+  const v = E.validateDevelopment(E.parseDevelopment('new | Late nights | infidelity | guilty | Dev | yes | She keeps texting Dev.'), c, st);
+  E.applyDevelopment(st, v.dev);
+  assert.equal(E.buildSnapshot('k', c, st).storylines.length, 0);
+  let now = Date.now();
+  for (let i = 0; i < 4; i++) {
+    now += 2 * E.DAY_MS;
+    const a = E.validateDevelopment(E.parseDevelopment(`advance | ${st.threads[0].id} | infidelity | guilty | Dev | yes | Step ${i}.`), c, st, now);
+    E.applyDevelopment(st, a.dev, now);
+  }
+  assert.equal(E.stageName(st.threads[0]), 'found out');
+  assert.equal(E.buildSnapshot('k', c, st).storylines[0].category, 'infidelity');
+});
