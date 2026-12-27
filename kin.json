@@ -122,6 +122,17 @@
       "by": [
         "user"
       ]
+    },
+    {
+      "name": "sync_now",
+      "description": "Shares your characters and each Kin's people with your other apps through the sync server, and fetches theirs.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "by": [
+        "user"
+      ]
     }
   ],
   "grants": [

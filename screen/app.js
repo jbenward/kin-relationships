@@ -4,6 +4,7 @@ import * as A from './lib/aliases.js';
 import * as T from './lib/transfer.js';
 import { makeKey, normalizeKey } from './lib/synckey.js';
 import { syncCard } from './lib/syncui.js';
+import * as SP from './lib/syncpanel.js';
 
 
 const inFrame = window.parent !== window;
@@ -171,6 +172,7 @@ async function loadKin(id) {
     return;
   }
   render();
+  startSync();
 }
 
 async function reloadState() {
@@ -296,6 +298,7 @@ function viewSettings() {
     <div class="card"><h2>Sharing with other apps: ${esc(kinName())}</h2>
       <label class="opt"><input type="radio" name="feed" value="global" ${s.feed === 'global' ? 'checked' : ''}> <span><b>Use the setting for all Kins</b><br><span class="muted small">Currently: ${esc(FEED_LABEL[app.sharing.feed])}.</span></span></label>
       ${feedOptions('feed', s.feed)}</div>
+    <div id="syncHost"></div>
     ${syncCard(app.syncKey, { reveal: app.syncReveal, what: "her storylines and people" })}
     <div class="card"><p class="small muted">This app reads only when you last chatted (never what was said). It asks ${esc(kinName())} one short question a few times a day, only when a level is on.</p></div>`;
 }
@@ -305,6 +308,25 @@ function render() {
   document.getElementById('kinName').textContent = app.kins.length === 1 ? kinName() : '';
   if (!app.kinId || !app.loaded) { if (!view.querySelector('.card')) view.innerHTML = '<p class="muted pad">Loading…</p>'; if (!app.loaded) return; }
   view.innerHTML = { now: viewNow, timeline: viewTimeline, people: viewPeople, settings: viewSettings }[app.tab]();
+  if (app.tab === 'settings') drawSync();
+}
+
+// People and characters shared with your other apps through the sync server (never storylines or secrets).
+const panel = SP.makePanel({
+  hideKey: true,
+  read: (p, f) => readFile(p, f), write: (p, v) => writeFile(p, v), toast: (m) => toast(m),
+  kins: () => app.kins, kinId: () => app.kinId,
+  runAction: (n) => runAction(n, {}).catch(() => ({ ok: false })),
+  importText: (t) => importTransferText(t),
+  replacedBy: async () => [], // this app only fills in blanks, so an incoming edit never replaces a person
+});
+const drawSync = async () => { await SP.loadPanel(panel); SP.drawPanel(panel, document.getElementById('syncHost')); };
+let syncStarted = false;
+async function startSync() {
+  if (syncStarted) return;
+  syncStarted = true;
+  await SP.loadPanel(panel);
+  if (panel.key && (await SP.applyInbox(panel))) render();
 }
 
 // ---------- Events ----------

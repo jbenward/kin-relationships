@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -72,4 +72,30 @@ test('no key, or a server that is down, never throws', () => {
   const script = `import { syncPut, syncList } from './src/sync.js'; console.log(JSON.stringify([syncPut('x','k','relationships','k',{}), syncList('x','k','relationships')]));`;
   const out = execFileSync('node', ['--input-type=module', '-e', script], { cwd: root, encoding: 'utf8', env: { ...process.env, KIN_CMD: join(root, 'test/fake-kin.mjs'), FAKE_KIN_DIR: dir, KIN_SYNC_URL: 'http://127.0.0.1:9' } });
   assert.deepEqual(JSON.parse(out), [false, []]);
+});
+
+test('sync_now shares people and aliases with other apps and fetches theirs, and never sends storylines', async () => {
+  const { srv, seen, base } = await fakeServer();
+  try {
+    const dir = mkdtempSync(join(tmpdir(), 'kin-sync-'));
+    mkdirSync(join(dir, 'files/sync'), { recursive: true });
+    mkdirSync(join(dir, 'files/kins/kin1'), { recursive: true });
+    writeFileSync(join(dir, 'calls.jsonl'), '');
+    writeFileSync(join(dir, 'files/sync/key.json'), JSON.stringify({ key: makeKey() }));
+    writeFileSync(join(dir, 'files/kins/kin1/config.json'), JSON.stringify({ people: [{ name: 'Mara', note: 'sister', description: 'warm' }] }));
+    writeFileSync(join(dir, 'files/kins/kin1/state.json'), JSON.stringify({ threads: [{ id: 't1', title: 'SECRETSTORY', people: [] }] }));
+    const env = { ...process.env, KIN_CMD: join(root, 'test/fake-kin.mjs'), FAKE_KIN_DIR: dir, KIN_SYNC_URL: base };
+    // another app has already shared a person
+    await run(`import { syncPut } from './src/sync.js';
+      syncPut('other-life', 'kin1', 'transfer', 'other-life', { format: 'kin-apps-transfer', version: 1, from: 'other-life', at: '2026-01-01T00:00:00Z', aliases: [], circles: { kin1: { kinName: 'Ava', people: [{ name: 'Jodie', relation: 'friend', updated_at: '2026-01-01T00:00:00Z' }] } }, secrets: [] });`, env);
+    const child = execFile('node', ['main.js'], { cwd: root, env });
+    child.stdin.end(JSON.stringify({ trigger: 'action', action: 'sync_now', input: {} }));
+    await new Promise((r) => child.on('close', r));
+    const inbox = JSON.parse(readFileSync(join(dir, 'files/sync/inbox.json'), 'utf8'));
+    assert.deepEqual(inbox.items[0].circles.kin1.people.map((p) => p.name), ['Jodie']);
+    const mine = JSON.parse(await run(`import { syncList } from './src/sync.js'; console.log(JSON.stringify(syncList('x','kin1','transfer')));`, env)).find((i) => i.id === 'relationships');
+    assert.deepEqual(mine.value.circles.kin1.people.map((p) => p.name), ['Mara']);
+    assert.ok(!JSON.stringify(mine).includes('SECRETSTORY'));
+    assert.ok(seen.every((s) => !s.body.includes('SECRETSTORY') && !s.body.includes('Mara')));
+  } finally { srv.close(); }
 });
