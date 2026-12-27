@@ -31,7 +31,13 @@ import { normalizeSharing as normalizePeopleSharing } from './screen/lib/sharing
 const ALIASES_FILE = 'aliases.json';
 export const SHARING_FILE = 'sharing.json';
 const feedFor = (cfg) => effectiveFeed(cfg.settings.feed, normalizeSharing(k.readJson(SHARING_FILE, null)));
-const loadAliases = () => readAliasFile(k.readJson(ALIASES_FILE, null));
+// The alias picked under "My alias" comes first and is marked, so the Kin knows who she is talking to right now.
+const loadAliases = () => {
+  const list = readAliasFile(k.readJson(ALIASES_FILE, null));
+  const id = k.readJson('my-alias.json', null)?.id;
+  const mine = list.find((a) => a.id === id && !a.deleted);
+  return mine ? [{ ...mine, active: true }, ...list.filter((a) => a !== mine)] : list;
+};
 const NOTE_KEY = 'life';
 const VETO_KEY = 'life-veto';
 const PENDING_DAYS = 3; // an unanswered approval lapses

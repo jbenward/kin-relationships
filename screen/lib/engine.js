@@ -392,5 +392,7 @@ export function importPeople(cfg, incoming, aliases = []) {
 export const aliasLine = (aliases) => {
   const live = (aliases || []).filter((a) => !a.deleted && a.name);
   if (!live.length) return '';
-  return `The person you chat with: ${live.slice(0, 4).map((a) => `${a.name}${[a.fullName && low(a.fullName) !== low(a.name) ? `called ${a.fullName} in Kindroid` : '', a.aka ? `also called ${a.aka}` : ''].filter(Boolean).length ? ` (${[a.fullName && low(a.fullName) !== low(a.name) ? `called ${a.fullName} in Kindroid` : '', a.aka ? `also called ${a.aka}` : ''].filter(Boolean).join(', ')})` : ''}`).join(' or ')}. They are the user, never someone else in your life.`;
+  const act = live.find((a) => a.active);
+  const lead = act ? `Right now they are chatting as ${act.name}. ` : '';
+  return `${lead}The person you chat with: ${live.slice(0, 4).map((a) => `${a.name}${[a.fullName && low(a.fullName) !== low(a.name) ? `called ${a.fullName} in Kindroid` : '', a.aka ? `also called ${a.aka}` : ''].filter(Boolean).length ? ` (${[a.fullName && low(a.fullName) !== low(a.name) ? `called ${a.fullName} in Kindroid` : '', a.aka ? `also called ${a.aka}` : ''].filter(Boolean).join(', ')})` : ''}`).join(' or ')}. They are the user, never someone else in your life.`;
 };
