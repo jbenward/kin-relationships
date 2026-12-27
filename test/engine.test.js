@@ -1,0 +1,132 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as E from '../screen/lib/engine.js';
+
+const cfgAt = (level, extra = {}) => { const c = E.defaultConfig(); c.settings.level = level; Object.assign(c.settings, extra); return c; };
+
+test('new Kins start Off and ask first', () => {
+  const c = E.normalizeConfig(null);
+  assert.equal(c.settings.level, 'off');
+  assert.equal(c.settings.approval, 'ask');
+  assert.equal(E.dueCheck(c, E.defaultState(), null), 'off');
+});
+
+test('levels gate categories', () => {
+  assert.deepEqual(E.allowedCategories('off'), []);
+  assert.deepEqual(E.allowedCategories('life'), ['life', 'family']);
+  assert.ok(E.allowedCategories('social').includes('social'));
+  assert.ok(!E.allowedCategories('social').includes('romance'));
+  assert.ok(E.allowedCategories('full').includes('infidelity'));
+});
+
+test('parseDevelopment reads one line, NOTHING and junk', () => {
+  assert.equal(E.parseDevelopment('NOTHING'), null);
+  assert.equal(E.parseDevelopment('nothing much'), null);
+  assert.equal(E.parseDevelopment('hello there'), null);
+  const d = E.parseDevelopment('```\nnew | New coworker Dev | social | excited | Dev, Mia | no | She met Dev at work. They had coffee.\n```');
+  assert.equal(d.kind, 'new');
+  assert.equal(d.category, 'social');
+  assert.deepEqual(d.people, ['Dev', 'Mia']);
+  assert.equal(d.secret, false);
+  assert.match(d.text, /coffee/);
+  assert.equal(E.parseDevelopment('new | x | social | happy | | no |'), null);
+});
+
+test('proposals outside the level are refused whatever she wrote', () => {
+  const dev = E.parseDevelopment('new | Crush | romance | excited | Dev | no | She has a crush on Dev.');
+  assert.equal(E.validateDevelopment(dev, cfgAt('social'), E.defaultState()).ok, false);
+  assert.equal(E.validateDevelopment(dev, cfgAt('full'), E.defaultState()).ok, true);
+});
+
+test('infidelity needs an existing relationship and is kept secret', () => {
+  const dev = E.parseDevelopment('new | Late nights | infidelity | guilty | Dev | no | She keeps texting Dev.');
+  assert.equal(E.validateDevelopment(dev, cfgAt('full'), E.defaultState()).ok, false);
+  const c = cfgAt('full'); c.bond.stage = 'serious';
+  const v = E.validateDevelopment(dev, c, E.defaultState());
+  assert.equal(v.ok, true);
+  assert.equal(v.dev.secret, true);
+});
+
+test('storylines move one stage at a time, with a gap', () => {
+  const c = cfgAt('full');
+  const st = E.defaultState();
+  const first = E.validateDevelopment(E.parseDevelopment('new | Dev | romance | excited | Dev | no | A spark with Dev.'), c, st);
+  E.applyDevelopment(st, first.dev);
+  const id = st.threads[0].id;
+  const adv = E.parseDevelopment(`advance | ${id} | romance | happy | Dev | no | They talked all night.`);
+  assert.equal(E.validateDevelopment(adv, c, st).reason, 'too soon to move that on');
+  const later = Date.now() + 2 * E.DAY_MS;
+  const v = E.validateDevelopment(adv, c, st, later);
+  assert.equal(v.ok, true);
+  E.applyDevelopment(st, v.dev, later);
+  assert.equal(E.stageName(st.threads[0]), 'talking');
+});
+
+test('cadence: away time, gap and weekly cap', () => {
+  const c = cfgAt('life');
+  const st = E.defaultState();
+  assert.equal(E.dueCheck(c, st, 2), 'chatting lately');
+  assert.equal(E.dueCheck(c, st, 30), 'ok');
+  c.settings.paused = true;
+  assert.equal(E.dueCheck(c, st, 30), 'paused');
+  c.settings.paused = false;
+  st.lastDevAt = new Date().toISOString();
+  assert.equal(E.dueCheck(c, st, 30), 'too soon');
+  st.lastDevAt = null;
+  st.pending.push({ status: 'pending' });
+  assert.equal(E.dueCheck(c, st, 30), 'waiting for approval');
+});
+
+test('veto puts the storyline back', () => {
+  const c = cfgAt('social');
+  const st = E.defaultState();
+  const v = E.validateDevelopment(E.parseDevelopment('new | Dev | social | happy | Dev | no | Met Dev.'), c, st);
+  const e = E.applyDevelopment(st, v.dev);
+  E.vetoEntry(st, e.id);
+  assert.equal(st.threads.length, 0);
+  assert.equal(st.timeline[0].status, 'vetoed');
+});
+
+test('the note fits in 1,000 characters and carries secrets as private', () => {
+  const c = cfgAt('full');
+  const st = E.defaultState();
+  for (let i = 0; i < 4; i++) {
+    const v = E.validateDevelopment(E.parseDevelopment(`new | Thing ${i} | social | happy | Dev | ${i === 0 ? 'yes' : 'no'} | ${'Something long happened. '.repeat(8)}`), { ...c, settings: { ...c.settings, maxActive: 9 } }, st);
+    E.applyDevelopment(st, v.dev);
+  }
+  const note = E.buildLifeNote(c, st);
+  assert.ok(note.length <= 1000);
+  assert.match(note, /keeping this to yourself/);
+});
+
+test('the feed snapshot leaves secrets out', () => {
+  const c = cfgAt('social');
+  const st = E.defaultState();
+  for (const sec of ['yes', 'no']) {
+    const v = E.validateDevelopment(E.parseDevelopment(`new | S-${sec} | social | happy | Dev | ${sec} | Met Dev.`), c, st);
+    E.applyDevelopment(st, v.dev);
+  }
+  const snap = E.buildSnapshot('k1', c, st);
+  assert.deepEqual(snap.storylines.map((s) => s.title), ['S-no']);
+});
+
+test('parseBond', () => {
+  assert.deepEqual(E.parseBond('dating | We are getting closer'), { stage: 'dating', note: 'We are getting closer' });
+  assert.equal(E.parseBond('unclear'), null);
+});
+
+test('an affair that is found out leaves the secret state, so the feed can carry it', () => {
+  const c = cfgAt('full'); c.bond.stage = 'serious';
+  const st = E.defaultState();
+  const v = E.validateDevelopment(E.parseDevelopment('new | Late nights | infidelity | guilty | Dev | yes | She keeps texting Dev.'), c, st);
+  E.applyDevelopment(st, v.dev);
+  assert.equal(E.buildSnapshot('k', c, st).storylines.length, 0);
+  let now = Date.now();
+  for (let i = 0; i < 4; i++) {
+    now += 2 * E.DAY_MS;
+    const a = E.validateDevelopment(E.parseDevelopment(`advance | ${st.threads[0].id} | infidelity | guilty | Dev | yes | Step ${i}.`), c, st, now);
+    E.applyDevelopment(st, a.dev, now);
+  }
+  assert.equal(E.stageName(st.threads[0]), 'found out');
+  assert.equal(E.buildSnapshot('k', c, st).storylines[0].category, 'infidelity');
+});

@@ -1,0 +1,201 @@
+// Relationships: run entry. The platform sends one JSON object on stdin (schedule, or an action from the screen).
+// The screen owns config.json (settings, people, bond). This file owns state.json (storylines, timeline, approvals).
+import { readFileSync } from 'node:fs';
+import {
+  normalizeConfig,
+  normalizeState,
+  dueCheck,
+  hoursSinceChat,
+  buildDevelopmentQuestion,
+  parseDevelopment,
+  validateDevelopment,
+  applyDevelopment,
+  vetoEntry,
+  buildLifeNote,
+  buildVetoNote,
+  buildSnapshot,
+  parseBond,
+  newId,
+} from './screen/lib/engine.js';
+import * as k from './src/kin.js';
+import { publish } from './src/feed.js';
+
+const NOTE_KEY = 'life';
+const VETO_KEY = 'life-veto';
+const PENDING_DAYS = 3; // an unanswered approval lapses
+
+export const paths = (kinId) => {
+  const safe = String(kinId).replace(/[^A-Za-z0-9_-]/g, '_');
+  return { config: `kins/${safe}/config.json`, state: `kins/${safe}/state.json` };
+};
+
+function load(kinId) {
+  const p = paths(kinId);
+  return { p, cfg: normalizeConfig(k.readJson(p.config, null)), st: normalizeState(k.readJson(p.state, null)) };
+}
+
+function save(kinId, ctx) {
+  k.writeJson(ctx.p.state, ctx.st);
+  publish(ctx.cfg.settings.feed, kinId, buildSnapshot(kinId, ctx.cfg, ctx.st));
+}
+
+/** Re-send the rolling note (or take it back when nothing is live or the app is off/paused). */
+function syncNote(kinId, ctx) {
+  const s = ctx.cfg.settings;
+  const active = s.level !== 'off' && !s.paused && (ctx.st.threads.length > 0);
+  if (!active) return k.tell(kinId, 'cleared', { key: NOTE_KEY, ttlHours: 0 });
+  k.tell(kinId, buildLifeNote(ctx.cfg, ctx.st), { key: NOTE_KEY, ttlHours: s.ttlHours });
+}
+
+function lapse(st, now = Date.now()) {
+  for (const p of st.pending) if (p.status === 'pending' && now - Date.parse(p.at) > PENDING_DAYS * 86400000) p.status = 'lapsed';
+  st.pending = st.pending.filter((p) => p.status === 'pending' || now - Date.parse(p.at) < 7 * 86400000);
+}
+
+/** One check for one Kin. Returns a short note for the run summary. */
+export function checkKin(kinId, { force = false } = {}) {
+  const ctx = load(kinId);
+  const { cfg, st } = ctx;
+  lapse(st);
+  const away = hoursSinceChat(k.chat(kinId, 3));
+  const due = force && cfg.settings.level !== 'off' && !cfg.settings.paused ? 'ok' : dueCheck(cfg, st, away);
+  st.lastRunAt = new Date().toISOString();
+  if (due !== 'ok') {
+    save(kinId, ctx);
+    if (cfg.settings.level !== 'off' && !cfg.settings.paused) syncNote(kinId, ctx);
+    return `${kinId}: ${due}`;
+  }
+  let answer;
+  try {
+    answer = k.ask(kinId, buildDevelopmentQuestion(cfg, st));
+  } catch {
+    save(kinId, ctx);
+    return `${kinId}: no answer`;
+  }
+  const dev = parseDevelopment(answer);
+  const v = validateDevelopment(dev, cfg, st);
+  if (!v.ok) {
+    save(kinId, ctx);
+    syncNote(kinId, ctx);
+    return `${kinId}: ${v.reason === 'nothing' ? 'nothing happened' : `set aside (${v.reason})`}`;
+  }
+  if (cfg.settings.approval === 'ask') {
+    st.pending.push({ id: newId('d'), at: new Date().toISOString(), status: 'pending', dev: v.dev });
+    save(kinId, ctx);
+    syncNote(kinId, ctx);
+    return `${kinId}: something happened, waiting for your approval`;
+  }
+  applyDevelopment(st, v.dev);
+  save(kinId, ctx);
+  syncNote(kinId, ctx);
+  return `${kinId}: a development was added`;
+}
+
+function eachKin(fn) {
+  const kins = k.listKins();
+  return { kins, notes: kins.map((x) => fn(x.id)) };
+}
+
+const kinIdFrom = (msg) => msg.kin || msg.input?.kin || null;
+
+function onSchedule() {
+  const { kins, notes } = eachKin((id) => checkKin(id));
+  k.end(kins.length ? notes.join('; ') : 'No Kins attached yet.');
+}
+
+function onRunNow(msg) {
+  const kinId = kinIdFrom(msg);
+  if (!kinId) return k.end('No Kin given.', { failed: true });
+  k.end(checkKin(kinId, { force: true }));
+}
+
+function pendingOf(ctx, id) {
+  return ctx.st.pending.find((p) => p.id === id && p.status === 'pending');
+}
+
+function onApprove(msg) {
+  const kinId = kinIdFrom(msg);
+  if (!kinId) return k.end('No Kin given.', { failed: true });
+  const ctx = load(kinId);
+  const p = pendingOf(ctx, msg.input?.id);
+  if (!p) return k.end('That one is no longer waiting.', { failed: true });
+  // Re-check against the rules now: the storyline may have changed while it waited.
+  const v = validateDevelopment(p.dev, ctx.cfg, ctx.st);
+  if (!v.ok) {
+    p.status = 'lapsed';
+    save(kinId, ctx);
+    return k.end(`It no longer fits (${v.reason}).`, { failed: true });
+  }
+  p.status = 'approved';
+  applyDevelopment(ctx.st, v.dev);
+  save(kinId, ctx);
+  syncNote(kinId, ctx);
+  k.end('Approved. Your Kin has been told.');
+}
+
+function onDecline(msg) {
+  const kinId = kinIdFrom(msg);
+  if (!kinId) return k.end('No Kin given.', { failed: true });
+  const ctx = load(kinId);
+  const p = pendingOf(ctx, msg.input?.id);
+  if (!p) return k.end('That one is no longer waiting.', { failed: true });
+  p.status = 'declined';
+  save(kinId, ctx);
+  k.end('Declined. It never happened.');
+}
+
+function onVeto(msg) {
+  const kinId = kinIdFrom(msg);
+  if (!kinId) return k.end('No Kin given.', { failed: true });
+  const ctx = load(kinId);
+  const e = vetoEntry(ctx.st, msg.input?.id);
+  if (!e) return k.end('Nothing to take back.', { failed: true });
+  k.tell(kinId, buildVetoNote(e), { key: VETO_KEY, ttlHours: 72 });
+  save(kinId, ctx);
+  syncNote(kinId, ctx);
+  k.end('Taken back. Your Kin has been told it did not happen.');
+}
+
+function onRefreshBond(msg) {
+  const kinId = kinIdFrom(msg);
+  if (!kinId) return k.end('No Kin given.', { failed: true });
+  const ctx = load(kinId);
+  let answer;
+  try {
+    answer = k.ask(kinId, 'Private question from your Relationships app, not a chat message. How do things stand between you and the person you chat with? Answer on one line as: STAGE | one short sentence. STAGE is one of friends, close, dating, serious, engaged, married.');
+  } catch {
+    return k.end("Your Kin didn't answer this time. Try again in a moment.", { failed: true });
+  }
+  const b = parseBond(answer);
+  if (!b) return k.end("Couldn't read her answer. Try again.", { failed: true });
+  ctx.st.bondSuggestion = { ...b, at: new Date().toISOString() };
+  k.writeJson(ctx.p.state, ctx.st);
+  k.end(`She says: ${b.stage}.`);
+}
+
+export function main(raw) {
+  let msg;
+  try {
+    msg = JSON.parse(raw || '{}');
+  } catch {
+    return k.end('Could not read the trigger.', { failed: true });
+  }
+  try {
+    if (msg.trigger === 'schedule') return onSchedule();
+    if (msg.trigger === 'action') {
+      switch (msg.action) {
+        case 'run_now': return onRunNow(msg);
+        case 'approve': return onApprove(msg);
+        case 'decline': return onDecline(msg);
+        case 'veto': return onVeto(msg);
+        case 'refresh_bond': return onRefreshBond(msg);
+      }
+    }
+    k.end(`Nothing to do for ${msg.trigger || 'this trigger'}.`);
+  } catch (err) {
+    k.end(String(err.message || err).slice(0, 500), { failed: true });
+  }
+}
+
+const isEntry = process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href;
+if (isEntry) main(readFileSync(0, 'utf8'));

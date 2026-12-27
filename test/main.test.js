@@ -1,0 +1,73 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import * as E from '../screen/lib/engine.js';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+
+function setup(settings) {
+  const dir = mkdtempSync(join(tmpdir(), 'kin-test-'));
+  mkdirSync(join(dir, 'files/kins/kin1'), { recursive: true });
+  writeFileSync(join(dir, 'calls.jsonl'), '');
+  const cfg = E.defaultConfig();
+  Object.assign(cfg.settings, settings);
+  writeFileSync(join(dir, 'files/kins/kin1/config.json'), JSON.stringify(cfg));
+  return dir;
+}
+function run(dir, msg, env = {}) {
+  execFileSync('node', ['main.js'], { cwd: root, input: JSON.stringify(msg), env: { ...process.env, KIN_CMD: join(root, 'test/fake-kin.mjs'), FAKE_KIN_DIR: dir, ...env } });
+  return readFileSync(join(dir, 'calls.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
+}
+const state = (dir) => JSON.parse(readFileSync(join(dir, 'files/kins/kin1/state.json'), 'utf8'));
+const ANSWER = 'new | Coworker Dev | social | excited | Dev | no | She met Dev at work and they had coffee.';
+
+test('Off asks nothing', () => {
+  const dir = setup({ level: 'off' });
+  const calls = run(dir, { trigger: 'schedule' }, { FAKE_ASK: ANSWER });
+  assert.ok(!calls.some((c) => c[0] === 'ask'));
+});
+
+test('ask first: waits for approval, tells nothing until approved', () => {
+  const dir = setup({ level: 'social' });
+  let calls = run(dir, { trigger: 'schedule' }, { FAKE_ASK: ANSWER });
+  assert.ok(calls.some((c) => c[0] === 'ask'));
+  assert.ok(!calls.some((c) => c[0] === 'tell' && /Dev/.test(c[1])));
+  const st = state(dir);
+  assert.equal(st.pending.length, 1);
+  assert.equal(st.threads.length, 0);
+  calls = run(dir, { trigger: 'action', action: 'approve', input: { kin: 'kin1', id: st.pending[0].id } });
+  assert.ok(calls.some((c) => c[0] === 'tell' && /Dev/.test(c[1])));
+  assert.equal(state(dir).threads.length, 1);
+  assert.ok(existsSync(join(dir, 'files/shared/relationships/kin1.json')));
+});
+
+test('surprise mode applies at once, and veto takes it back', () => {
+  const dir = setup({ level: 'social', approval: 'auto' });
+  run(dir, { trigger: 'schedule' }, { FAKE_ASK: ANSWER });
+  let st = state(dir);
+  assert.equal(st.threads.length, 1);
+  const calls = run(dir, { trigger: 'action', action: 'veto', input: { kin: 'kin1', id: st.timeline[0].id } });
+  assert.ok(calls.some((c) => c[0] === 'tell' && /did not happen/.test(c[1])));
+  st = state(dir);
+  assert.equal(st.threads.length, 0);
+});
+
+test('chatting recently skips the ask; paused skips too', () => {
+  let dir = setup({ level: 'social', approval: 'auto' });
+  let calls = run(dir, { trigger: 'schedule' }, { FAKE_ASK: ANSWER, FAKE_CHAT: JSON.stringify([{ by: 'user', text: 'hi', at: new Date().toISOString() }]) });
+  assert.ok(!calls.some((c) => c[0] === 'ask'));
+  dir = setup({ level: 'social', paused: true });
+  calls = run(dir, { trigger: 'schedule' }, { FAKE_ASK: ANSWER });
+  assert.ok(!calls.some((c) => c[0] === 'ask'));
+});
+
+test('a feed that cannot be written does not stop the run', () => {
+  const dir = setup({ level: 'social', approval: 'auto', feed: 'off' });
+  run(dir, { trigger: 'schedule' }, { FAKE_ASK: ANSWER });
+  assert.equal(state(dir).threads.length, 1);
+  assert.ok(!existsSync(join(dir, 'files/shared')));
+});

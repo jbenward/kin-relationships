@@ -1,2 +1,36 @@
-# kin-relationships
-Kindroid Relationship App
+# Relationships
+
+Give your Kin a life of her own between chats. Come back after a day or two and find that she met someone at work, fell out with her sister, or got closer to an old friend, shaped by her personality and how things really are with you. You choose how much life she gets, from nothing at all to the full drama, and you approve each turn if you like. A timeline, her people and how they feel about you keep it all consistent.
+
+## Basic usage
+
+1. Open the app, pick your Kin, and go to **Settings**. New Kins start **Off**. Choose **Life only**, **Social** or **Full**.
+2. Leave **Ask me first** on (the default) or switch to **Surprise me**.
+3. Add her family and friends under **People**, and set where things stand under **Now**.
+4. A few times a day, when you haven't chatted for a while, the app asks her what has happened in her life. Approve or decline what comes back on **Now**, read it on **Timeline**, and take back anything with **Take back**.
+
+## Features
+
+- **Levels per Kin**: Off, Life only (job, family, health), Social (friends, new people), Full (dating, breakups, infidelity). A Pause button is always on the Now tab.
+- **Her personality decides**: the app asks her, in character, and most days nothing happens. The rules (levels, one step at a time, pacing, infidelity only inside an existing relationship) are enforced in code, whatever she answers.
+- **Storylines move in stages** over days, such as spark, talking, flirting, dating.
+- **Ask me first or Surprise me**, and **Take back** with a note telling her it didn't happen.
+- **Timeline** with moods, and **secrets** she keeps to herself.
+- **People** with how they feel about you, notes and a description kept for later.
+- **Where things stand with you** (friends up to married), which she can refresh herself.
+- **Sharing with your other apps**: partners, storylines and people (never secrets) go to your account's shared folder. It works on your own account only.
+
+## Privacy and cost
+
+It reads when you last chatted, never what was said. When a level is on it asks your Kin one short question a few times a day, and tells her a short private note. It makes no model calls of its own.
+
+## For developers
+
+- `kin.json` manifest, `main.js` run entry, `screen/` the panel, `screen/lib/engine.js` the logic shared by both, `src/feed.js` the one place that shares data with other apps (folder today, a server later).
+- The screen owns `kins/<id>/config.json`; `main.js` owns `kins/<id>/state.json`. Neither writes the other's file.
+- `npm test` (Node 22). Preview the screen by serving `screen/` and opening `index.html`.
+- [dev/docs/HANDOFF.md](dev/docs/HANDOFF.md) has the design and what comes next.
+
+## Sending to Kindroid
+
+Never `kin send .` (it uploads dev/ and test/). Use `node dev/publish.mjs` (runtime files only); `--dry-run` lists them.

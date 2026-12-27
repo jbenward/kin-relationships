@@ -1,0 +1,340 @@
+// Relationships screen. Talks to the platform with postMessage, like the other Kin apps.
+import * as E from './lib/engine.js';
+
+
+const inFrame = window.parent !== window;
+const waiting = new Map(); // id -> { kind, path, done }
+let reqSeq = 1;
+let onKins = () => {};
+const bridgeLog = []; // last few replies, shown when loading fails (helps on phones, where there's no console)
+
+function logBridge(line) {
+  bridgeLog.push(line);
+  if (bridgeLog.length > 8) bridgeLog.shift();
+}
+
+window.addEventListener('message', (ev) => {
+  let m = ev.data;
+  // Some app versions deliver replies as JSON text rather than objects.
+  if (typeof m === 'string') {
+    try { m = JSON.parse(m); } catch { return; }
+  }
+  if (!m || typeof m.kin !== 'string') return;
+  if (m.kin === 'kins') onKins(m);
+  let id = m.id;
+  if (id === undefined || id === null || !waiting.has(id)) {
+    // A reply without our id: give it to the oldest request of the same kind (and path, for files).
+    id = [...waiting.keys()].find((k) => {
+      const w = waiting.get(k);
+      return w.kind === m.kin && (m.path === undefined || w.path === undefined || w.path === m.path);
+    });
+  }
+  if (id === undefined) return;
+  const w = waiting.get(id);
+  waiting.delete(id);
+  logBridge(`${m.kin}${m.path ? ` ${m.path}` : ''}: ok=${m.ok}${m.id === undefined ? ', no id' : ''}${m.status ? `, status ${m.status}` : ''}${m.error ? `, ${String(m.error).slice(0, 80)}` : ''}`);
+  w.done(m);
+});
+
+function send(msg, timeoutMs = 20000) {
+  if (!inFrame) return mock(msg);
+  const id = reqSeq++;
+  return new Promise((resolve) => {
+    waiting.set(id, { kind: msg.kin, path: msg.path, done: resolve });
+    window.parent.postMessage({ ...msg, id }, '*');
+    setTimeout(() => {
+      if (waiting.has(id)) {
+        waiting.delete(id);
+        logBridge(`${msg.kin}${msg.path ? ` ${msg.path}` : ''}: no answer in ${Math.round(timeoutMs / 1000)} s`);
+        resolve({ kin: msg.kin, ok: false, timedOut: true, summary: 'No answer from the app. Try again.' });
+      }
+    }, timeoutMs);
+  });
+}
+
+// Treat a reply as failed only when it says so: some app versions leave out `ok` on success.
+const failed = (r) => r.ok === false;
+const replyText = (r) => [r.error, r.message, r.summary, r.status].filter((x) => x !== undefined && x !== null).map(String).join(' ').slice(0, 200);
+const isNotFound = (r) => r.status === 404 || /not.?found|no such|does ?n.?t exist|404|ENOENT/i.test(replyText(r));
+
+async function readFile(path, fallback) {
+  let r = await send({ kin: 'files.read', path });
+  if (failed(r) && !r.timedOut) r = await send({ kin: 'files.read', path }); // one retry
+  if (failed(r) && isNotFound(r)) return fallback; // a file not written yet, reported as an error by some app versions
+  if (failed(r)) throw new Error(`Could not read ${path}${r.timedOut ? ' (no answer)' : ''}: ${replyText(r) || 'no reason given'}`);
+  const body = r.body;
+  if (body === null || body === undefined || body === '') return fallback;
+  try {
+    if (typeof body === 'string') return JSON.parse(body);
+    if (typeof body.text === 'function') return JSON.parse(await body.text());
+    if (body instanceof ArrayBuffer || ArrayBuffer.isView(body)) return JSON.parse(new TextDecoder().decode(body));
+    return typeof body === 'object' ? body : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+// Writes to one file are queued and merged: the platform refuses writing the same file more than
+// about once a second, so a burst (like Add all) sends only the latest value, once.
+const writes = new Map(); // path -> { value, promise }
+async function writeFile(path, value, { quiet = false } = {}) {
+  const pending = writes.get(path);
+  if (pending) {
+    pending.value = value;
+    return pending.promise;
+  }
+  const entry = { value };
+  entry.promise = (async () => {
+    await new Promise((r) => setTimeout(r, 300)); // let a burst settle
+    writes.delete(path);
+    const body = JSON.stringify(entry.value, null, 2);
+    let r = await send({ kin: 'files.write', path, body });
+    if (failed(r) && !r.timedOut) {
+      await new Promise((res) => setTimeout(res, 1500));
+      r = await send({ kin: 'files.write', path, body });
+    }
+    if (failed(r) && !quiet) toast(`Couldn't save ${path.split('/').pop()}. Try again.`);
+    return !failed(r);
+  })();
+  writes.set(path, entry);
+  return entry.promise;
+}
+
+function runAction(name, input) {
+  return send({ kin: 'action', name, input }, 120000);
+}
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const paths = (id) => ({ config: `kins/${String(id).replace(/[^A-Za-z0-9_-]/g, '_')}/config.json`, state: `kins/${String(id).replace(/[^A-Za-z0-9_-]/g, '_')}/state.json` });
+const view = document.getElementById('view');
+let toastTimer;
+function toast(text) {
+  const t = document.getElementById('toast');
+  t.textContent = text;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (t.hidden = true), 3500);
+}
+
+// ---------- Preview outside the platform ----------
+const mockFiles = new Map();
+function mock(msg) {
+  const ok = (extra) => Promise.resolve({ kin: msg.kin, ok: true, ...extra });
+  if (msg.kin === 'kins') {
+    setTimeout(() => onKins({ kin: 'kins', ok: true, kins: [{ id: 'demo1', name: 'Abella' }, { id: 'demo2', name: 'Second Kin' }], current: 'demo1' }), 0);
+    return ok({});
+  }
+  if (msg.kin === 'files.read') return ok({ path: msg.path, body: mockFiles.get(msg.path) ?? null });
+  if (msg.kin === 'files.write') { mockFiles.set(msg.path, msg.body); return ok({ path: msg.path }); }
+  if (msg.kin === 'action') {
+    const p = paths(msg.input?.kin || 'demo1').state;
+    const st = E.normalizeState(JSON.parse(mockFiles.get(p) || 'null'));
+    if (msg.name === 'run_now') {
+      st.pending.push({ id: E.newId('d'), at: new Date().toISOString(), status: 'pending', dev: { kind: 'new', title: 'Coworker Dev', category: 'social', mood: 'excited', people: ['Dev'], secret: false, text: 'She met Dev at the new job and they had coffee together.' } });
+    } else if (msg.name === 'approve' || msg.name === 'decline') {
+      const x = st.pending.find((q) => q.id === msg.input.id);
+      if (x) { x.status = msg.name === 'approve' ? 'approved' : 'declined'; if (msg.name === 'approve') E.applyDevelopment(st, x.dev); }
+    } else if (msg.name === 'veto') E.vetoEntry(st, msg.input.id);
+    else if (msg.name === 'refresh_bond') st.bondSuggestion = { stage: 'close', note: 'We talk every night.', at: new Date().toISOString() };
+    mockFiles.set(p, JSON.stringify(st));
+    return new Promise((r) => setTimeout(() => r({ kin: 'action', ok: true, summary: 'Done (preview only).' }), 400));
+  }
+  return ok({});
+}
+
+// ---------- State ----------
+const app = { kins: [], kinId: null, cfg: E.normalizeConfig(null), st: E.normalizeState(null), tab: 'now', busy: false, loaded: false };
+const kinName = () => app.kins.find((k) => k.id === app.kinId)?.name || 'your Kin';
+
+async function loadKin(id) {
+  app.kinId = id;
+  app.loaded = false;
+  render();
+  try {
+    const cfg = await readFile(paths(id).config, null);
+    const st = await readFile(paths(id).state, null);
+    if (app.kinId !== id) return;
+    app.cfg = E.normalizeConfig(cfg);
+    app.st = E.normalizeState(st);
+    app.loaded = true;
+  } catch (err) {
+    view.innerHTML = `<div class="card"><h2>Couldn't load</h2><p class="muted">${esc(err.message)}</p><details class="small muted"><summary>Details</summary>${esc(bridgeLog.join(' | '))}</details></div>`;
+    return;
+  }
+  render();
+}
+
+async function reloadState() {
+  const st = await readFile(paths(app.kinId).state, null);
+  app.st = E.normalizeState(st);
+}
+
+const saveCfg = () => writeFile(paths(app.kinId).config, app.cfg);
+
+async function act(name, input, label) {
+  if (app.busy) return;
+  app.busy = true;
+  render();
+  const r = await runAction(name, { kin: app.kinId, ...input });
+  app.busy = false;
+  await reloadState();
+  toast(failed(r) ? (r.summary || 'That did not work. Try again.') : (r.summary || label || 'Done.'));
+  render();
+}
+
+// ---------- Views ----------
+const ago = (iso) => {
+  const h = (Date.now() - Date.parse(iso)) / 3600e3;
+  return h < 1 ? 'just now' : h < 48 ? `${Math.round(h)}h ago` : `${Math.round(h / 24)}d ago`;
+};
+const moodChip = (m) => `<span class="chip mood-${esc(m)}">${esc(m)}</span>`;
+
+function viewNow() {
+  const s = app.cfg.settings;
+  const pend = app.st.pending.filter((p) => p.status === 'pending');
+  const threads = E.activeThreads(app.st);
+  const state = s.level === 'off' ? 'Off. Nothing happens between chats.' : s.paused ? 'Paused.' : `${E.LEVEL_INFO[s.level]} ${s.approval === 'ask' ? 'Asks you first.' : 'Surprises you.'}`;
+  const sug = app.st.bondSuggestion;
+  return `
+    <div class="card"><h2>${esc(kinName())}'s life between chats</h2>
+      <p class="muted">${esc(state)}</p>
+      <div class="row">
+        <button class="btn primary" data-act="run_now" ${app.busy || s.level === 'off' || s.paused ? 'disabled' : ''}>${app.busy ? 'Asking…' : 'Check now'}</button>
+        ${s.level !== 'off' ? `<button class="btn" data-pause>${s.paused ? 'Resume' : 'Pause'}</button>` : '<button class="btn" data-tab-go="settings">Turn on…</button>'}
+      </div>
+      ${app.st.lastRunAt ? `<p class="small muted">Last checked ${ago(app.st.lastRunAt)}.</p>` : ''}
+    </div>
+    ${pend.length ? `<div class="card"><h2>Waiting for you</h2>${pend.map((p) => `
+      <div class="item"><div>${moodChip(p.dev.mood)} <b>${esc(p.dev.title || p.dev.story)}</b> <span class="muted small">${esc(p.dev.kind)} · ${esc(p.dev.category)}${p.dev.secret ? ' · secret' : ''}</span></div>
+      <p>${esc(p.dev.text)}</p>
+      <div class="row"><button class="btn primary" data-act="approve" data-id="${esc(p.id)}" ${app.busy ? 'disabled' : ''}>Approve</button><button class="btn" data-act="decline" data-id="${esc(p.id)}" ${app.busy ? 'disabled' : ''}>Decline</button></div></div>`).join('')}</div>` : ''}
+    <div class="card"><h2>With you</h2>
+      <div class="row"><select id="bondStage">${E.BOND_STAGES.map((b) => `<option ${b === app.cfg.bond.stage ? 'selected' : ''}>${b}</option>`).join('')}</select>
+      <input type="text" id="bondNote" class="grow" maxlength="200" placeholder="Where things stand, in a line" value="${esc(app.cfg.bond.note)}">
+      <button class="btn" data-act="refresh_bond" ${app.busy ? 'disabled' : ''}>Ask her</button></div>
+      ${sug ? `<p class="small">She says: <b>${esc(sug.stage)}</b>${sug.note ? ` · ${esc(sug.note)}` : ''} <button class="btn ghost" data-use-bond>Use this</button></p>` : ''}
+    </div>
+    <div class="card"><h2>Open storylines</h2>${threads.length ? threads.map((t) => {
+      const stages = E.CATEGORIES[t.category].stages;
+      return `<div class="item"><b>${esc(t.title)}</b> <span class="muted small">${esc(t.category)}${t.secret ? ' · secret' : ''}</span>
+        <div class="steps">${stages.map((n, i) => `<i class="${i < t.stage ? 'done' : i === t.stage ? 'cur' : ''}" title="${esc(n)}"></i>`).join('')}</div>
+        <div class="small muted">${esc(E.stageName(t))}${t.people.length ? ` · ${esc(t.people.join(', '))}` : ''}</div></div>`;
+    }).join('') : '<p class="muted">Nothing open.</p>'}</div>`;
+}
+
+function viewTimeline() {
+  const items = [...app.st.timeline].reverse();
+  if (!items.length) return '<div class="card"><p class="muted">Nothing has happened yet.</p></div>';
+  return `<div class="card">${items.map((e) => `
+    <div class="item ${e.status === 'vetoed' ? 'struck' : ''}">
+      <div>${moodChip(e.mood)} <span class="muted small">${ago(e.at)} · ${esc(e.category)} · ${esc(e.stage)}${e.secret ? ' · secret' : ''}</span></div>
+      <p>${esc(e.text)}</p>
+      ${e.people.length ? `<div class="small muted">${esc(e.people.join(', '))}</div>` : ''}
+      ${e.status === 'live' ? `<button class="btn ghost danger" data-act="veto" data-id="${esc(e.id)}" ${app.busy ? 'disabled' : ''}>Take back</button>` : '<span class="small muted">Taken back</span>'}
+    </div>`).join('')}</div>`;
+}
+
+function viewPeople() {
+  const rows = app.cfg.people.map((p) => `
+    <div class="item" data-pid="${esc(p.id)}"><div class="row"><b class="grow">${esc(p.name)}</b><button class="btn ghost danger" data-del-person>Remove</button></div>
+      <div class="row"><select data-f="relation">${E.RELATIONS.map((r) => `<option ${r === p.relation ? 'selected' : ''}>${r}</option>`).join('')}</select>
+      <select data-f="feeling">${E.FEELINGS.map((r) => `<option ${r === p.feeling ? 'selected' : ''}>${r}</option>`).join('')}</select></div>
+      <input type="text" data-f="note" maxlength="300" placeholder="Note, e.g. Calls every Sunday" value="${esc(p.note)}" style="width:100%;margin-top:6px">
+      <textarea data-f="description" maxlength="400" placeholder="Describe them (personality, looks, style). Kept for later, when they could become a Kin of their own.">${esc(p.description)}</textarea>
+      <div class="small muted">Played by: ${p.driver === 'kin' ? 'their own Kin' : `${esc(kinName())}, as an NPC`}</div></div>`).join('');
+  return `<div class="card"><h2>People in ${esc(kinName())}'s life</h2>
+    <p class="muted small">Family, friends, in-laws. How they feel about you shapes what she is told.</p>${rows || '<p class="muted">No one yet.</p>'}
+    <div class="row"><input type="text" id="newName" class="grow" maxlength="60" placeholder="Add a person, e.g. Jodie"><button class="btn primary" data-add-person>Add</button></div></div>`;
+}
+
+function viewSettings() {
+  const s = app.cfg.settings;
+  const lvl = E.LEVELS.map((l) => `<label class="opt"><input type="radio" name="level" value="${l}" ${s.level === l ? 'checked' : ''}> <span><b>${l[0].toUpperCase() + l.slice(1)}</b><br><span class="muted small">${esc(E.LEVEL_INFO[l].replace(/^[^:]+: /, ''))}</span></span></label>`).join('');
+  const num = (k, label) => `<label class="row"><span class="grow">${label}</span><input type="number" min="0" data-n="${k}" value="${s[k]}"></label>`;
+  return `<div class="card"><h2>How much life should ${esc(kinName())} have?</h2>${lvl}
+      <p class="small muted">Things build in small steps, and her personality decides whether anything happens. Cheating and breakups only exist at Full, and only after an existing relationship has built up.</p></div>
+    <div class="card"><h2>Who decides</h2>
+      <label class="opt"><input type="radio" name="approval" value="ask" ${s.approval === 'ask' ? 'checked' : ''}> <span><b>Ask me first</b><br><span class="muted small">Nothing reaches her until you approve it.</span></span></label>
+      <label class="opt"><input type="radio" name="approval" value="auto" ${s.approval === 'auto' ? 'checked' : ''}> <span><b>Surprise me</b><br><span class="muted small">It happens and she's told. You can take any of it back.</span></span></label></div>
+    <div class="card"><h2>Pacing</h2>
+      ${num('minAwayHours', 'Only after this many hours without chatting')}
+      ${num('minGapHours', 'Hours between things happening')}
+      ${num('stageGapHours', 'Hours before a storyline moves on')}
+      ${num('maxPerWeek', 'Most things per week')}
+      ${num('maxActive', 'Most open storylines')}</div>
+    <div class="card"><h2>Sharing with other apps</h2>
+      <label class="opt"><input type="radio" name="feed" value="folder" ${s.feed === 'folder' ? 'checked' : ''}> <span><b>Shared folder</b><br><span class="muted small">Writes partners, storylines and people (never secrets) to your account's shared folder, so your other apps can read them. Works on your own account only.</span></span></label>
+      <label class="opt"><input type="radio" name="feed" value="off" ${s.feed === 'off' ? 'checked' : ''}> <span><b>Off</b></span></label></div>
+    <div class="card"><p class="small muted">This app reads only when you last chatted (never what was said). It asks ${esc(kinName())} one short question a few times a day, only when a level is on.</p></div>`;
+}
+
+function render() {
+  document.querySelectorAll('.tabs [data-tab]').forEach((x) => x.setAttribute('aria-selected', String(x.dataset.tab === app.tab)));
+  document.getElementById('kinName').textContent = app.kins.length === 1 ? kinName() : '';
+  if (!app.kinId || !app.loaded) { if (!view.querySelector('.card')) view.innerHTML = '<p class="muted pad">Loading…</p>'; if (!app.loaded) return; }
+  view.innerHTML = { now: viewNow, timeline: viewTimeline, people: viewPeople, settings: viewSettings }[app.tab]();
+}
+
+// ---------- Events ----------
+onKins = (m) => {
+  const list = Array.isArray(m.kins) ? m.kins : [];
+  app.kins = list;
+  const pick = document.getElementById('kinPick');
+  pick.innerHTML = list.map((k) => `<option value="${esc(k.id)}">${esc(k.name)}</option>`).join('');
+  document.getElementById('kinPickWrap').hidden = list.length < 2;
+  const next = list.find((k) => k.id === app.kinId)?.id || list.find((k) => k.id === m.current)?.id || list[0]?.id;
+  if (!next) { view.innerHTML = '<div class="card"><h2>No Kin attached</h2><p class="muted">Attach this app to a Kin in Apps settings, then open it again.</p></div>'; return; }
+  pick.value = next;
+  if (next !== app.kinId) loadKin(next);
+};
+document.getElementById('kinPick').addEventListener('change', (e) => loadKin(e.target.value));
+document.querySelector('.tabs').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-tab]');
+  if (!b) return;
+  app.tab = b.dataset.tab;
+  render();
+  if (app.tab !== 'settings' && app.tab !== 'people') reloadState().then(render);
+});
+
+view.addEventListener('click', (e) => {
+  const t = e.target.closest('button');
+  if (!t) return;
+  if (t.dataset.act) return act(t.dataset.act, t.dataset.id ? { id: t.dataset.id } : {});
+  if (t.dataset.tabGo) { app.tab = t.dataset.tabGo; return render(); }
+  if (t.hasAttribute('data-pause')) { app.cfg.settings.paused = !app.cfg.settings.paused; saveCfg(); return render(); }
+  if (t.hasAttribute('data-use-bond')) {
+    const sug = app.st.bondSuggestion;
+    app.cfg.bond = { stage: sug.stage, note: sug.note || app.cfg.bond.note };
+    saveCfg();
+    return render();
+  }
+  if (t.hasAttribute('data-add-person')) {
+    const input = document.getElementById('newName');
+    const name = input.value.trim();
+    if (!name) return;
+    app.cfg.people.push(E.normalizePerson({ name }));
+    saveCfg();
+    return render();
+  }
+  if (t.hasAttribute('data-del-person')) {
+    const id = t.closest('[data-pid]').dataset.pid;
+    app.cfg.people = app.cfg.people.filter((p) => p.id !== id);
+    saveCfg();
+    return render();
+  }
+});
+
+view.addEventListener('change', (e) => {
+  const el = e.target;
+  if (el.name === 'level' || el.name === 'approval' || el.name === 'feed') { app.cfg.settings[el.name] = el.value; saveCfg(); render(); return; }
+  if (el.dataset.n) { app.cfg.settings[el.dataset.n] = Math.max(0, Number(el.value) || 0); app.cfg = E.normalizeConfig(app.cfg); saveCfg(); return; }
+  if (el.id === 'bondStage') { app.cfg.bond.stage = el.value; saveCfg(); return; }
+  if (el.id === 'bondNote') { app.cfg.bond.note = el.value.slice(0, 200); saveCfg(); return; }
+  const card = el.closest('[data-pid]');
+  if (card && el.dataset.f) {
+    const p = app.cfg.people.find((x) => x.id === card.dataset.pid);
+    if (p) { p[el.dataset.f] = el.value; saveCfg(); }
+  }
+});
+
+send({ kin: 'kins' });
