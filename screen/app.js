@@ -2,6 +2,8 @@
 import * as E from './lib/engine.js';
 import * as A from './lib/aliases.js';
 import * as T from './lib/transfer.js';
+import { makeKey, normalizeKey } from './lib/synckey.js';
+import { syncCard } from './lib/syncui.js';
 
 
 const inFrame = window.parent !== window;
@@ -145,7 +147,7 @@ function mock(msg) {
 }
 
 // ---------- State ----------
-const app = { aliases: [], pasteBox: false, kins: [], kinId: null, cfg: E.normalizeConfig(null), st: E.normalizeState(null), tab: 'now', busy: false, loaded: false };
+const app = { aliases: [], pasteBox: false, kins: [], kinId: null, cfg: E.normalizeConfig(null), st: E.normalizeState(null), tab: 'now', busy: false, loaded: false, syncKey: null, syncReveal: false };
 const kinName = () => app.kins.find((k) => k.id === app.kinId)?.name || 'your Kin';
 
 async function loadKin(id) {
@@ -156,6 +158,7 @@ async function loadKin(id) {
     const cfg = await readFile(paths(id).config, null);
     const st = await readFile(paths(id).state, null);
     app.aliases = A.readAliasFile(await readFile('aliases.json', null));
+    app.syncKey = normalizeKey((await readFile('sync/key.json', null))?.key);
     if (app.kinId !== id) return;
     app.cfg = E.normalizeConfig(cfg);
     app.st = E.normalizeState(st);
@@ -278,7 +281,9 @@ function viewSettings() {
       ${num('maxActive', 'Most open storylines')}</div>
     <div class="card"><h2>Sharing with other apps</h2>
       <label class="opt"><input type="radio" name="feed" value="folder" ${s.feed === 'folder' ? 'checked' : ''}> <span><b>Shared folder</b><br><span class="muted small">Writes partners, storylines and people (never secrets) to your account's shared folder, so your other apps can read them. Works on your own account only.</span></span></label>
+      <label class="opt"><input type="radio" name="feed" value="sync" ${s.feed === 'sync' ? 'checked' : ''}> <span><b>Sync server</b><br><span class="muted small">Also sends the same, scrambled, through the sync server below, so your apps share it on any account. Needs a sync key.</span></span></label>
       <label class="opt"><input type="radio" name="feed" value="off" ${s.feed === 'off' ? 'checked' : ''}> <span><b>Off</b></span></label></div>
+    ${syncCard(app.syncKey, { reveal: app.syncReveal, what: "her storylines and people" })}
     <div class="card"><p class="small muted">This app reads only when you last chatted (never what was said). It asks ${esc(kinName())} one short question a few times a day, only when a level is on.</p></div>`;
 }
 
@@ -384,6 +389,17 @@ view.addEventListener('click', async (e) => {
     await saveAliases(app.aliases.map((a) => (a.id === id ? { ...a, deleted: true, updatedAt: new Date().toISOString() } : a)));
     return render();
   }
+  if (t.hasAttribute('data-sync-make')) { app.syncKey = makeKey(); app.syncReveal = true; await writeFile('sync/key.json', { key: app.syncKey }); if (app.cfg.settings.feed === 'folder') { app.cfg.settings.feed = 'sync'; saveCfg(); } return render(); }
+  if (t.hasAttribute('data-sync-use')) {
+    const k = normalizeKey(document.getElementById('syncIn').value);
+    if (!k) return toast("That doesn't look like a sync key. It is 25 letters and numbers.");
+    app.syncKey = k; app.syncReveal = false;
+    await writeFile('sync/key.json', { key: k });
+    if (app.cfg.settings.feed === 'folder') { app.cfg.settings.feed = 'sync'; saveCfg(); }
+    return render();
+  }
+  if (t.hasAttribute('data-sync-show')) { app.syncReveal = !app.syncReveal; return render(); }
+  if (t.hasAttribute('data-sync-forget')) { app.syncKey = null; app.syncReveal = false; await writeFile('sync/key.json', {}); if (app.cfg.settings.feed === 'sync') { app.cfg.settings.feed = 'folder'; saveCfg(); } return render(); }
   if (t.dataset.act) return act(t.dataset.act, t.dataset.id ? { id: t.dataset.id } : {});
   if (t.dataset.tabGo) { app.tab = t.dataset.tabGo; return render(); }
   if (t.hasAttribute('data-pause')) { app.cfg.settings.paused = !app.cfg.settings.paused; saveCfg(); return render(); }

@@ -20,7 +20,7 @@ Give your Kin a life of her own between chats. Come back after a day or two and 
 - **Where things stand with you** (friends up to married), which she can refresh herself.
 - **Bring people in from your other apps**: Copy everything in The Other Life of a Kin (or Random Events, Secrets, Secrets), then Paste on the People tab, or on your own account pull from the shared folder. Your own names (aliases) come with it and are never added as people in her life. She is told who you are.
 - **Hidden affairs and other secrets** go to Secrets, Secrets through a separate private folder (never the feed Intimacy Tracker reads). They stay sealed when you chose Surprise me, and confessing or taking one back in either app is followed by the other.
-- **Sharing with your other apps**: partners, storylines and people (never secrets) go to your account's shared folder. It works on your own account only.
+- **Sharing with your other apps**: partners, storylines and people (never secrets) go to your account's shared folder (your own account only), or through the optional **sync server** on any account. Make a sync key on the Settings tab, then paste the same key into your other apps. What is sent is scrambled with your key first, kept 7 days, and the server only counts, anonymously, how many people and Kins use the apps.
 
 ## Privacy and cost
 
@@ -28,7 +28,7 @@ It reads when you last chatted, never what was said. When a level is on it asks 
 
 ## For developers
 
-- `kin.json` manifest, `main.js` run entry, `screen/` the panel, `screen/lib/engine.js` the logic shared by both, `src/feed.js` the one place that shares data with other apps (folder today, a server later).
+- `kin.json` manifest, `main.js` run entry, `screen/` the panel, `screen/lib/engine.js` the logic shared by both, `src/feed.js` the one place that shares data with other apps (folder and the sync server), `src/sync.js` the encrypted client for https://github.com/jbenward/kin-sync.
 - The screen owns `kins/<id>/config.json`; `main.js` owns `kins/<id>/state.json`. Neither writes the other's file.
 - `npm test` (Node 22). Preview the screen by serving `screen/` and opening `index.html`.
 - [dev/docs/HANDOFF.md](dev/docs/HANDOFF.md) has the design and what comes next.
