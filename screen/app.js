@@ -3,6 +3,7 @@ import * as E from './lib/engine.js';
 import * as A from './lib/aliases.js';
 import * as T from './lib/transfer.js';
 import * as SP from './lib/syncpanel.js';
+import * as C from './lib/chrome.js';
 
 
 const inFrame = window.parent !== window;
@@ -148,7 +149,7 @@ function mock(msg) {
 }
 
 // ---------- State ----------
-const app = { aliases: [], pasteBox: false, kins: [], kinId: null, cfg: E.normalizeConfig(null), st: E.normalizeState(null), tab: 'now', busy: false, loaded: false, sharing: E.defaultSharing() };
+const app = { myAlias: '', aliases: [], pasteBox: false, kins: [], kinId: null, cfg: E.normalizeConfig(null), st: E.normalizeState(null), tab: 'now', busy: false, loaded: false, sharing: E.defaultSharing() };
 const kinName = () => app.kins.find((k) => k.id === app.kinId)?.name || 'your Kin';
 
 async function loadKin(id) {
@@ -159,6 +160,7 @@ async function loadKin(id) {
     const cfg = await readFile(paths(id).config, null);
     const st = await readFile(paths(id).state, null);
     app.aliases = A.readAliasFile(await readFile('aliases.json', null));
+    await loadMyAlias();
     app.sharing = E.normalizeSharing(await readFile('sharing.json', null));
     if (app.kinId !== id) return;
     app.cfg = E.normalizeConfig(cfg);
@@ -300,10 +302,10 @@ function viewSettings() {
 }
 
 function render() {
-  document.querySelectorAll('.tabs [data-tab]').forEach((x) => x.setAttribute('aria-selected', String(x.dataset.tab === app.tab)));
-  document.getElementById('kinName').textContent = app.kins.length === 1 ? kinName() : '';
+  chrome.setTab(app.tab);
+  drawStatus();
   if (!app.kinId || !app.loaded) { if (!view.querySelector('.card')) view.innerHTML = '<p class="muted pad">Loading…</p>'; if (!app.loaded) return; }
-  view.innerHTML = { now: viewNow, timeline: viewTimeline, people: viewPeople, settings: viewSettings }[app.tab]();
+  view.innerHTML = { now: viewNow, timeline: viewTimeline, people: viewPeople, settings: viewSettings, how: viewHow }[app.tab]();
   if (app.tab === 'settings') drawSync();
 }
 
@@ -330,27 +332,54 @@ async function startSync() {
 // ---------- Events ----------
 onKins = (m) => {
   const list = Array.isArray(m.kins) ? m.kins : [];
-  app.kins = list;
-  const pick = document.getElementById('kinPick');
-  pick.innerHTML = list.map((k) => `<option value="${esc(k.id)}">${esc(k.name)}</option>`).join('');
-  document.getElementById('kinPickWrap').hidden = list.length < 2;
-  const next = list.find((k) => k.id === app.kinId)?.id || list.find((k) => k.id === m.current)?.id || list[0]?.id;
+  app.kins = C.sortKins(list);
+  const next = app.kins.find((k) => k.id === app.kinId)?.id || app.kins.find((k) => k.id === m.current)?.id || app.kins[0]?.id;
+  chrome.setKins(app.kins, next);
   if (!next) { view.innerHTML = '<div class="card"><h2>No Kin attached</h2><p class="muted">Attach this app to a Kin in Apps settings, then open it again.</p></div>'; return; }
-  pick.value = next;
   if (next !== app.kinId) loadKin(next);
 };
-document.getElementById('kinPick').addEventListener('change', (e) => loadKin(e.target.value));
-document.querySelector('.tabs').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-tab]');
-  if (!b) return;
-  app.tab = b.dataset.tab;
-  render();
-  if (app.tab !== 'settings' && app.tab !== 'people') reloadState().then(render);
+const chrome = C.mountChrome({
+  host: document.getElementById('chrome'), title: 'Relationships', tab: 'now',
+  tabs: [['now', 'Now'], ['timeline', 'Timeline'], ['people', 'People'], ['settings', 'Settings'], ['how', 'How to use']],
+  onKin: (id) => loadKin(id),
+  onAlias: async (id) => { app.myAlias = id; await writeFile(C.MY_ALIAS_FILE, { id }); toast('Saved. Your Kin will be told you are chatting as this alias.'); },
+  onTab: (t) => { app.tab = t; render(); if (t !== 'settings' && t !== 'people' && t !== 'how') reloadState().then(render); },
 });
-
+async function loadMyAlias() {
+  try { app.myAlias = (await readFile(C.MY_ALIAS_FILE, null))?.id || ''; } catch { /* keep */ }
+  app.myAlias = chrome.setAliases(app.aliases, app.myAlias);
+}
+function drawStatus() {
+  if (!app.kinId || !app.loaded) return chrome.setStatus('busy', 'Loading…');
+  const s = app.cfg.settings;
+  const pend = app.st.pending.filter((p) => p.status === 'pending').length;
+  if (app.busy) return chrome.setStatus('busy', `Asking ${kinName()}…`);
+  if (pend) return chrome.setStatus('wait', `${pend} waiting for you`);
+  if (s.level === 'off') return chrome.setStatus('off', 'Off: nothing happens between chats');
+  if (s.paused) return chrome.setStatus('wait', 'Paused');
+  chrome.setStatus('ok', `On: ${s.level}${s.approval === 'ask' ? ', asks first' : ''}`);
+}
+function viewHow() {
+  return C.howToHtml({ app: 'relationships', name: 'Relationships',
+    basics: [
+      'Pick your Kin at the top (Working Kin) and who you are chatting as (My alias).',
+      'Open Settings and choose a level. Off means nothing happens, Life only, Social and Full add more. New Kins start Off.',
+      'Leave "Ask me first" on. When something happens in her life it appears on Now, and you press Approve or Veto.',
+      'The Timeline keeps what happened. People holds the people in her life; add them by hand or bring them in from the other apps.',
+      'Check now asks her straight away. Pause stops it without losing anything.',
+    ],
+    tips: [
+      'Add her family and friends in People first. The more she knows about who is who, the more believable the storylines.',
+      'Use Sync (Settings) or Copy everything and Paste (People) to bring people from The Other Life of a Kin and aliases from the other apps.',
+      'Use Veto freely. It teaches the app what you do not want in her life.',
+      'Try "Surprise me" only when you are happy to be surprised; most people stay on "Ask me first".',
+      'Set each Kin\'s own level. A Kin you only chat with now and then can stay Off.',
+    ] });
+}
 async function saveAliases(list) {
   app.aliases = list;
   await writeFile('aliases.json', A.aliasFile(list));
+  app.myAlias = chrome.setAliases(app.aliases, app.myAlias);
 }
 
 // Merge people into every attached Kin the transfer has a circle for; the current Kin's config is kept in memory.

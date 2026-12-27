@@ -4,22 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Relationships</title>
+  <link rel="stylesheet" href="chrome.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="top">
-    <div class="title-row">
-      <h1>Relationships</h1>
-      <label class="kin-pick" id="kinPickWrap" hidden><span class="sr">Kin</span><select id="kinPick"></select></label>
-      <span class="kin-name" id="kinName"></span>
-    </div>
-    <nav class="tabs" role="tablist">
-      <button role="tab" data-tab="now" aria-selected="true">Now</button>
-      <button role="tab" data-tab="timeline">Timeline</button>
-      <button role="tab" data-tab="people">People</button>
-      <button role="tab" data-tab="settings">Settings</button>
-    </nav>
-  </header>
+  <header class="top" id="chrome"></header>
   <main id="view" aria-live="polite"><p class="muted pad">Loading…</p></main>
   <div id="toast" class="toast" hidden></div>
   <script type="module" src="app.js"></script>
