@@ -104,6 +104,8 @@ async function writeFile(path, value, { quiet = false } = {}) {
   return entry.promise;
 }
 
+async function saveSharing(feed) { app.sharing = E.normalizeSharing({ feed }); await writeFile('sharing.json', app.sharing); }
+
 function runAction(name, input) {
   return send({ kin: 'action', name, input }, 120000);
 }
@@ -147,7 +149,7 @@ function mock(msg) {
 }
 
 // ---------- State ----------
-const app = { aliases: [], pasteBox: false, kins: [], kinId: null, cfg: E.normalizeConfig(null), st: E.normalizeState(null), tab: 'now', busy: false, loaded: false, syncKey: null, syncReveal: false };
+const app = { aliases: [], pasteBox: false, kins: [], kinId: null, cfg: E.normalizeConfig(null), st: E.normalizeState(null), tab: 'now', busy: false, loaded: false, syncKey: null, syncReveal: false, sharing: E.defaultSharing() };
 const kinName = () => app.kins.find((k) => k.id === app.kinId)?.name || 'your Kin';
 
 async function loadKin(id) {
@@ -159,6 +161,7 @@ async function loadKin(id) {
     const st = await readFile(paths(id).state, null);
     app.aliases = A.readAliasFile(await readFile('aliases.json', null));
     app.syncKey = normalizeKey((await readFile('sync/key.json', null))?.key);
+    app.sharing = E.normalizeSharing(await readFile('sharing.json', null));
     if (app.kinId !== id) return;
     app.cfg = E.normalizeConfig(cfg);
     app.st = E.normalizeState(st);
@@ -264,6 +267,14 @@ function viewPeople() {
     <div class="row"><input type="text" id="newName" class="grow" maxlength="60" placeholder="Add a person, e.g. Jodie"><button class="btn primary" data-add-person>Add</button></div></div>`;
 }
 
+const FEED_LABEL = { folder: 'shared folder', sync: 'sync server', off: 'off' };
+function feedOptions(name, cur) {
+  const row = (v, title, text) => `<label class="opt"><input type="radio" name="${name}" value="${v}" ${cur === v ? 'checked' : ''}> <span><b>${title}</b>${text ? `<br><span class="muted small">${text}</span>` : ''}</span></label>`;
+  return row('folder', 'Shared folder', "Writes partners, storylines and people (never secrets) to your account's shared folder, so your other apps can read them. Works on your own account only.")
+    + row('sync', 'Sync server', 'Also sends the same, scrambled, through the sync server below, so your apps share it on any account. Needs a sync key.')
+    + row('off', 'Off', '');
+}
+
 function viewSettings() {
   const s = app.cfg.settings;
   const lvl = E.LEVELS.map((l) => `<label class="opt"><input type="radio" name="level" value="${l}" ${s.level === l ? 'checked' : ''}> <span><b>${l[0].toUpperCase() + l.slice(1)}</b><br><span class="muted small">${esc(E.LEVEL_INFO[l].replace(/^[^:]+: /, ''))}</span></span></label>`).join('');
@@ -279,10 +290,12 @@ function viewSettings() {
       ${num('stageGapHours', 'Hours before a storyline moves on')}
       ${num('maxPerWeek', 'Most things per week')}
       ${num('maxActive', 'Most open storylines')}</div>
-    <div class="card"><h2>Sharing with other apps</h2>
-      <label class="opt"><input type="radio" name="feed" value="folder" ${s.feed === 'folder' ? 'checked' : ''}> <span><b>Shared folder</b><br><span class="muted small">Writes partners, storylines and people (never secrets) to your account's shared folder, so your other apps can read them. Works on your own account only.</span></span></label>
-      <label class="opt"><input type="radio" name="feed" value="sync" ${s.feed === 'sync' ? 'checked' : ''}> <span><b>Sync server</b><br><span class="muted small">Also sends the same, scrambled, through the sync server below, so your apps share it on any account. Needs a sync key.</span></span></label>
-      <label class="opt"><input type="radio" name="feed" value="off" ${s.feed === 'off' ? 'checked' : ''}> <span><b>Off</b></span></label></div>
+    <div class="card"><h2>Sharing with other apps: all Kins</h2>
+      <p class="small muted">The setting every Kin follows unless you change it for one Kin below.</p>
+      ${feedOptions('gfeed', app.sharing.feed)}</div>
+    <div class="card"><h2>Sharing with other apps: ${esc(kinName())}</h2>
+      <label class="opt"><input type="radio" name="feed" value="global" ${s.feed === 'global' ? 'checked' : ''}> <span><b>Use the setting for all Kins</b><br><span class="muted small">Currently: ${esc(FEED_LABEL[app.sharing.feed])}.</span></span></label>
+      ${feedOptions('feed', s.feed)}</div>
     ${syncCard(app.syncKey, { reveal: app.syncReveal, what: "her storylines and people" })}
     <div class="card"><p class="small muted">This app reads only when you last chatted (never what was said). It asks ${esc(kinName())} one short question a few times a day, only when a level is on.</p></div>`;
 }
@@ -389,17 +402,17 @@ view.addEventListener('click', async (e) => {
     await saveAliases(app.aliases.map((a) => (a.id === id ? { ...a, deleted: true, updatedAt: new Date().toISOString() } : a)));
     return render();
   }
-  if (t.hasAttribute('data-sync-make')) { app.syncKey = makeKey(); app.syncReveal = true; await writeFile('sync/key.json', { key: app.syncKey }); if (app.cfg.settings.feed === 'folder') { app.cfg.settings.feed = 'sync'; saveCfg(); } return render(); }
+  if (t.hasAttribute('data-sync-make')) { app.syncKey = makeKey(); app.syncReveal = true; await writeFile('sync/key.json', { key: app.syncKey }); if (app.sharing.feed === 'folder') await saveSharing('sync'); return render(); }
   if (t.hasAttribute('data-sync-use')) {
     const k = normalizeKey(document.getElementById('syncIn').value);
     if (!k) return toast("That doesn't look like a sync key. It is 25 letters and numbers.");
     app.syncKey = k; app.syncReveal = false;
     await writeFile('sync/key.json', { key: k });
-    if (app.cfg.settings.feed === 'folder') { app.cfg.settings.feed = 'sync'; saveCfg(); }
+    if (app.sharing.feed === 'folder') await saveSharing('sync');
     return render();
   }
   if (t.hasAttribute('data-sync-show')) { app.syncReveal = !app.syncReveal; return render(); }
-  if (t.hasAttribute('data-sync-forget')) { app.syncKey = null; app.syncReveal = false; await writeFile('sync/key.json', {}); if (app.cfg.settings.feed === 'sync') { app.cfg.settings.feed = 'folder'; saveCfg(); } return render(); }
+  if (t.hasAttribute('data-sync-forget')) { app.syncKey = null; app.syncReveal = false; await writeFile('sync/key.json', {}); if (app.sharing.feed === 'sync') await saveSharing('folder'); return render(); }
   if (t.dataset.act) return act(t.dataset.act, t.dataset.id ? { id: t.dataset.id } : {});
   if (t.dataset.tabGo) { app.tab = t.dataset.tabGo; return render(); }
   if (t.hasAttribute('data-pause')) { app.cfg.settings.paused = !app.cfg.settings.paused; saveCfg(); return render(); }
@@ -425,8 +438,9 @@ view.addEventListener('click', async (e) => {
   }
 });
 
-view.addEventListener('change', (e) => {
+view.addEventListener('change', async (e) => {
   const el = e.target;
+  if (el.name === 'gfeed') { await saveSharing(el.value); return render(); }
   if (el.name === 'level' || el.name === 'approval' || el.name === 'feed') { app.cfg.settings[el.name] = el.value; saveCfg(); render(); return; }
   if (el.dataset.n) { app.cfg.settings[el.dataset.n] = Math.max(0, Number(el.value) || 0); app.cfg = E.normalizeConfig(app.cfg); saveCfg(); return; }
   if (el.id === 'bondStage') { app.cfg.bond.stage = el.value; saveCfg(); return; }

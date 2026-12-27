@@ -3,6 +3,8 @@
 import { readFileSync } from 'node:fs';
 import {
   normalizeConfig,
+  normalizeSharing,
+  effectiveFeed,
   normalizeState,
   dueCheck,
   hoursSinceChat,
@@ -24,6 +26,8 @@ import { readAliasFile } from './screen/lib/aliases.js';
 import { publish, publishSecrets, readReplies } from './src/feed.js';
 
 const ALIASES_FILE = 'aliases.json';
+export const SHARING_FILE = 'sharing.json';
+const feedFor = (cfg) => effectiveFeed(cfg.settings.feed, normalizeSharing(k.readJson(SHARING_FILE, null)));
 const loadAliases = () => readAliasFile(k.readJson(ALIASES_FILE, null));
 const NOTE_KEY = 'life';
 const VETO_KEY = 'life-veto';
@@ -41,8 +45,8 @@ function load(kinId) {
 
 function save(kinId, ctx) {
   k.writeJson(ctx.p.state, ctx.st);
-  publish(ctx.cfg.settings.feed, kinId, buildSnapshot(kinId, ctx.cfg, ctx.st));
-  publishSecrets(ctx.cfg.settings.feed, kinId, buildSecretsExport(kinId, ctx.cfg, ctx.st));
+  publish(feedFor(ctx.cfg), kinId, buildSnapshot(kinId, ctx.cfg, ctx.st));
+  publishSecrets(feedFor(ctx.cfg), kinId, buildSecretsExport(kinId, ctx.cfg, ctx.st));
 }
 
 /** Re-send the rolling note (or take it back when nothing is live or the app is off/paused). */
@@ -64,7 +68,7 @@ export function checkKin(kinId, { force = false } = {}) {
   const { cfg, st } = ctx;
   lapse(st);
   // What the user did in Secrets, Secrets (looked, she confessed, taken back) comes first.
-  const rep = applyReplies(st, readReplies(cfg.settings.feed, kinId));
+  const rep = applyReplies(st, readReplies(feedFor(cfg), kinId));
   for (const e of rep.vetoed) k.tell(kinId, buildVetoNote(e), { key: VETO_KEY, ttlHours: 72 });
   const away = hoursSinceChat(k.chat(kinId, 3));
   const due = force && cfg.settings.level !== 'off' && !cfg.settings.paused ? 'ok' : dueCheck(cfg, st, away);
