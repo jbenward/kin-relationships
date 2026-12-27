@@ -1,0 +1,131 @@
+{
+  "kin": 1,
+  "name": "Relationships",
+  "purpose": "Lets your Kin have a life between chats, at a level you choose, with a timeline and her people. Off by default; you approve what happens.",
+  "triggers": [
+    {
+      "on": "schedule",
+      "cron": "20 */6 * * *",
+      "tz": "user"
+    }
+  ],
+  "run": {
+    "entry": "node main.js",
+    "timeout": "2m"
+  },
+  "screens": [
+    {
+      "slot": "panel",
+      "entry": "screen/index.html",
+      "title": "Relationships"
+    }
+  ],
+  "actions": [
+    {
+      "name": "run_now",
+      "description": "Checks right now whether something happened in the Kin's own life.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "kin": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kin"
+        ]
+      },
+      "by": [
+        "user"
+      ]
+    },
+    {
+      "name": "approve",
+      "description": "Approves something that happened in the Kin's life.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "kin": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kin",
+          "id"
+        ]
+      },
+      "by": [
+        "user"
+      ]
+    },
+    {
+      "name": "decline",
+      "description": "Declines something that happened in the Kin's life.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "kin": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kin",
+          "id"
+        ]
+      },
+      "by": [
+        "user"
+      ]
+    },
+    {
+      "name": "veto",
+      "description": "Takes back something that already happened and tells the Kin.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "kin": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kin",
+          "id"
+        ]
+      },
+      "by": [
+        "user"
+      ]
+    },
+    {
+      "name": "refresh_bond",
+      "description": "Asks the Kin how things stand between her and you.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "kin": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kin"
+        ]
+      },
+      "by": [
+        "user"
+      ]
+    }
+  ],
+  "grants": [
+    "kin:read",
+    "chat:read:3"
+  ]
+}
