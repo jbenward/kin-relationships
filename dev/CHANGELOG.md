@@ -5,3 +5,6 @@ First version: levels, ask-first, storylines, timeline, people, bond, folder fee
 
 ## 0.2.0
 Secrets hand-off: private `shared/relationships-private/<kin>.json` (sealed under Surprise me), replies read from `<kin>.reply.json` (revealed, confessed, taken_back).
+
+## 0.3.0
+Import people and aliases (Paste, shared-folder pull, Copy everything). Aliases live in aliases.json; she is told they are the user.
