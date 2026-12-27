@@ -2,3 +2,6 @@
 
 ## 0.1.0
 First version: levels, ask-first, storylines, timeline, people, bond, folder feed.
+
+## 0.2.0
+Secrets hand-off: private `shared/relationships-private/<kin>.json` (sealed under Surprise me), replies read from `<kin>.reply.json` (revealed, confessed, taken_back).

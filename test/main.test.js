@@ -71,3 +71,21 @@ test('a feed that cannot be written does not stop the run', () => {
   assert.equal(state(dir).threads.length, 1);
   assert.ok(!existsSync(join(dir, 'files/shared')));
 });
+
+test('secrets go to a private folder, never the public feed, and replies come back', () => {
+  const dir = setup({ level: 'full', approval: 'auto' });
+  const cfgPath = join(dir, 'files/kins/kin1/config.json');
+  const c = JSON.parse(readFileSync(cfgPath, 'utf8')); c.bond.stage = 'serious';
+  writeFileSync(cfgPath, JSON.stringify(c));
+  run(dir, { trigger: 'schedule' }, { FAKE_ASK: 'new | Late nights | infidelity | guilty | Dev | yes | She keeps texting Dev.' });
+  const pub = readFileSync(join(dir, 'files/shared/relationships/kin1.json'), 'utf8');
+  assert.ok(!/Late nights|texting/.test(pub));
+  const priv = JSON.parse(readFileSync(join(dir, 'files/shared/relationships-private/kin1.json'), 'utf8'));
+  assert.equal(priv.items.length, 1);
+  assert.equal(priv.items[0].sealed, true);
+  mkdirSync(join(dir, 'files/shared/relationships-private'), { recursive: true });
+  writeFileSync(join(dir, 'files/shared/relationships-private/kin1.reply.json'), JSON.stringify({ actions: [{ id: 'a1', threadId: priv.items[0].id, action: 'confessed' }] }));
+  run(dir, { trigger: 'action', action: 'run_now', input: { kin: 'kin1' } }, { FAKE_ASK: 'NOTHING' });
+  const pub2 = JSON.parse(readFileSync(join(dir, 'files/shared/relationships/kin1.json'), 'utf8'));
+  assert.equal(pub2.storylines[0].stage, 'found out');
+});

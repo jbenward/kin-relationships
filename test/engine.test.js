@@ -130,3 +130,35 @@ test('an affair that is found out leaves the secret state, so the feed can carry
   assert.equal(E.stageName(st.threads[0]), 'found out');
   assert.equal(E.buildSnapshot('k', c, st).storylines[0].category, 'infidelity');
 });
+
+test('secrets export: only secret storylines, sealed under Surprise me, and replies are applied once', () => {
+  const c = cfgAt('full', { approval: 'auto' }); c.bond.stage = 'serious';
+  const st = E.defaultState();
+  const a = E.validateDevelopment(E.parseDevelopment('new | Late nights | infidelity | guilty | Dev | yes | She keeps texting Dev.'), c, st);
+  E.applyDevelopment(st, a.dev);
+  const b = E.validateDevelopment(E.parseDevelopment('new | Coffee | social | happy | Mia | no | Coffee with Mia.'), c, st);
+  E.applyDevelopment(st, b.dev);
+  let x = E.buildSecretsExport('k', c, st);
+  assert.deepEqual(x.items.map((i) => i.title), ['Late nights']);
+  assert.equal(x.items[0].sealed, true);
+  const tid = st.threads[0].id;
+  E.applyReplies(st, [{ id: 'r1', threadId: tid, action: 'revealed' }]);
+  assert.equal(E.buildSecretsExport('k', c, st).items[0].sealed, false);
+  E.applyReplies(st, [{ id: 'r2', threadId: tid, action: 'confessed' }]);
+  assert.equal(E.stageName(st.threads[0]), 'found out');
+  assert.equal(st.threads[0].secret, false);
+  assert.equal(E.buildSnapshot('k', c, st).storylines.some((s) => s.category === 'infidelity'), true);
+  const n = st.timeline.length;
+  E.applyReplies(st, [{ id: 'r2', threadId: tid, action: 'confessed' }]);
+  assert.equal(st.timeline.length, n);
+});
+
+test('taken back in Secrets, Secrets removes the storyline and reports what to correct', () => {
+  const c = cfgAt('full'); c.bond.stage = 'serious';
+  const st = E.defaultState();
+  const a = E.validateDevelopment(E.parseDevelopment('new | Late nights | infidelity | guilty | Dev | yes | She keeps texting Dev.'), c, st);
+  E.applyDevelopment(st, a.dev);
+  const r = E.applyReplies(st, [{ id: 'r9', threadId: st.threads[0].id, action: 'taken_back' }]);
+  assert.equal(st.threads.length, 0);
+  assert.equal(r.vetoed.length, 1);
+});

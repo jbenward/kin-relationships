@@ -267,3 +267,58 @@ export function parseBond(text) {
   const note = (String(text || '').split('|')[1] || '').trim().slice(0, 200);
   return found ? { stage: found, note } : null;
 }
+
+// ---------- Private hand-off to Secrets, Secrets (a separate file that Intimacy Tracker never reads) ----------
+
+/** Her own secrets, for the Secrets, Secrets app. Sealed (hidden until opened) when events arrive as surprises. */
+export function buildSecretsExport(kinId, cfg, st, now = Date.now()) {
+  return {
+    v: 1,
+    kinId,
+    updatedAt: new Date(now).toISOString(),
+    items: st.threads.filter((t) => t.secret && t.status === 'active').map((t) => {
+      const live = st.timeline.filter((e) => e.threadId === t.id && e.status === 'live');
+      return {
+        id: t.id,
+        title: t.title,
+        category: t.category,
+        stage: stageName(t),
+        people: t.people,
+        text: live.map((e) => e.text).join(' ').slice(0, 900),
+        since: t.startedAt,
+        sealed: cfg.settings.approval === 'auto' && !t.revealed,
+      };
+    }),
+  };
+}
+
+/**
+ * Apply what Secrets, Secrets reported back: [{ id, threadId, action: 'revealed' | 'confessed' | 'taken_back', at }].
+ * Mutates st. Returns { changed, vetoed: [entries] } (vetoed ones need a correction note to her).
+ */
+export function applyReplies(st, actions, now = Date.now()) {
+  st.appliedReplies = Array.isArray(st.appliedReplies) ? st.appliedReplies : [];
+  const out = { changed: false, vetoed: [] };
+  for (const a of Array.isArray(actions) ? actions : []) {
+    if (!a || !a.id || st.appliedReplies.includes(a.id)) continue;
+    const t = st.threads.find((x) => x.id === a.threadId);
+    st.appliedReplies = [...st.appliedReplies, a.id].slice(-60);
+    if (!t) continue;
+    out.changed = true;
+    if (a.action === 'revealed') t.revealed = true;
+    else if (a.action === 'confessed') {
+      t.secret = false;
+      t.revealed = true;
+      if (t.category === 'infidelity') t.stage = CATEGORIES.infidelity.stages.length - 1;
+      st.timeline.push({ id: newId('e'), at: new Date(now).toISOString(), threadId: t.id, kind: 'advance', category: t.category, stage: stageName(t), mood: 'conflicted', people: t.people, secret: false, text: `She came clean about "${t.title}".`, status: 'live' });
+    } else if (a.action === 'taken_back') {
+      for (const e of [...st.timeline].reverse().filter((x) => x.threadId === t.id && x.status === 'live')) {
+        const v = vetoEntry(st, e.id);
+        if (v && v.kind === 'new') out.vetoed.push(v);
+      }
+      st.threads = st.threads.filter((x) => x.id !== t.id);
+      if (!out.vetoed.length) st.timeline.filter((x) => x.threadId === a.threadId).forEach((x) => { x.status = 'vetoed'; });
+    }
+  }
+  return out;
+}
