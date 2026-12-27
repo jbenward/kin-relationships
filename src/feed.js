@@ -28,3 +28,28 @@ export function publish(mode, kinId, snapshot) {
     return false;
   }
 }
+
+// Her secrets go to a different folder, so nothing that reads the public feed can see them.
+// Secrets, Secrets reads <kin>.json and writes back <kin>.reply.json (what the user did with each one).
+export const PRIVATE_DIR = 'shared/relationships-private';
+const safe = (id) => String(id).replace(/[^A-Za-z0-9_-]/g, '_');
+
+export function publishSecrets(mode, kinId, data) {
+  if (mode === 'off') return false;
+  try {
+    k.writeJson(`${PRIVATE_DIR}/${safe(kinId)}.json`, data);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function readReplies(mode, kinId) {
+  if (mode === 'off') return [];
+  try {
+    const r = k.readJson(`${PRIVATE_DIR}/${safe(kinId)}.reply.json`, null);
+    return Array.isArray(r?.actions) ? r.actions : [];
+  } catch {
+    return [];
+  }
+}

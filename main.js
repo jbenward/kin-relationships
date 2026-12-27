@@ -14,11 +14,13 @@ import {
   buildLifeNote,
   buildVetoNote,
   buildSnapshot,
+  buildSecretsExport,
+  applyReplies,
   parseBond,
   newId,
 } from './screen/lib/engine.js';
 import * as k from './src/kin.js';
-import { publish } from './src/feed.js';
+import { publish, publishSecrets, readReplies } from './src/feed.js';
 
 const NOTE_KEY = 'life';
 const VETO_KEY = 'life-veto';
@@ -37,6 +39,7 @@ function load(kinId) {
 function save(kinId, ctx) {
   k.writeJson(ctx.p.state, ctx.st);
   publish(ctx.cfg.settings.feed, kinId, buildSnapshot(kinId, ctx.cfg, ctx.st));
+  publishSecrets(ctx.cfg.settings.feed, kinId, buildSecretsExport(kinId, ctx.cfg, ctx.st));
 }
 
 /** Re-send the rolling note (or take it back when nothing is live or the app is off/paused). */
@@ -57,6 +60,9 @@ export function checkKin(kinId, { force = false } = {}) {
   const ctx = load(kinId);
   const { cfg, st } = ctx;
   lapse(st);
+  // What the user did in Secrets, Secrets (looked, she confessed, taken back) comes first.
+  const rep = applyReplies(st, readReplies(cfg.settings.feed, kinId));
+  for (const e of rep.vetoed) k.tell(kinId, buildVetoNote(e), { key: VETO_KEY, ttlHours: 72 });
   const away = hoursSinceChat(k.chat(kinId, 3));
   const due = force && cfg.settings.level !== 'off' && !cfg.settings.paused ? 'ok' : dueCheck(cfg, st, away);
   st.lastRunAt = new Date().toISOString();

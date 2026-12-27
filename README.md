@@ -18,6 +18,7 @@ Give your Kin a life of her own between chats. Come back after a day or two and 
 - **Timeline** with moods, and **secrets** she keeps to herself.
 - **People** with how they feel about you, notes and a description kept for later.
 - **Where things stand with you** (friends up to married), which she can refresh herself.
+- **Hidden affairs and other secrets** go to Secrets, Secrets through a separate private folder (never the feed Intimacy Tracker reads). They stay sealed when you chose Surprise me, and confessing or taking one back in either app is followed by the other.
 - **Sharing with your other apps**: partners, storylines and people (never secrets) go to your account's shared folder. It works on your own account only.
 
 ## Privacy and cost
