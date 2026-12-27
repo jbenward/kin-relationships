@@ -8,7 +8,7 @@ const raw = keyBytes(req.key);
 const derive = (info, len) => Buffer.from(hkdfSync('sha256', raw, 'kin-sync-v1', info, len));
 const box = derive('box', 32).toString('hex');
 const aes = derive('aes', 32);
-const headers = { 'x-app': String(req.app || '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 32), 'x-kin': String(req.kinId || '-'), 'x-src': req.src === 'user' ? 'user' : 'auto' };
+const headers = { 'x-app': String(req.app || '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 32), 'x-kin': String(req.kinId || '-'), 'x-src': req.src === 'user' ? 'user' : 'auto', 'x-ver': String(req.ver || '') };
 
 function seal(value) {
   const iv = randomBytes(12);
@@ -35,11 +35,13 @@ if (req.op === 'put') {
   const r = await fetch(`${req.base}/v1/${box}?kind=${encodeURIComponent(req.kind)}`, { headers });
   const j = await r.json();
   const items = [];
+  let bad = 0;
   for (const it of j.items || []) {
     try {
       items.push({ id: String(it.id).slice(String(req.kind).length + 1), created: it.created, value: open(it.blob) });
-    } catch { /* not ours, or made with another key */ }
+    } catch { bad++; }
   }
+  if (bad) await fetch(`${req.base}/v1/report`, { method: 'POST', headers }).catch(() => {}); // counts a failure, nothing more
   console.log(JSON.stringify({ items }));
 } else {
   console.log(JSON.stringify({ ok: false }));

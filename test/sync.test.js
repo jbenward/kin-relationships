@@ -58,6 +58,7 @@ test('what goes to the server is ciphertext, and only the same key reads it back
     assert.match(put.url, /^\/v1\/[0-9a-f]{64}\//);
     assert.equal(put.headers['x-app'], 'relationships');
     assert.equal(put.headers['x-src'], 'auto');
+    assert.match(put.headers['x-ver'], /^\d+\.\d+\.\d+$/);
     // a different key finds nothing
     writeFileSync(join(dir, 'files/sync/key.json'), JSON.stringify({ key: makeKey() }));
     const other = JSON.parse(await run(script.replace(/const a = .*\n/, 'const a = false;\n'), env));

@@ -2,12 +2,14 @@
 // leaves: the server only ever sees a lookup token and ciphertext, never the sync key or what is inside.
 // The run code is synchronous, so the network part runs in a short child process (sync-child.mjs).
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as k from './kin.js';
 import { normalizeKey } from '../screen/lib/synckey.js';
 
 export const SYNC_HOST = 'kin-sync.kinapps-sync.workers.dev';
 export const KEY_FILE = 'sync/key.json';
+const VERSION = (() => { try { return String(JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version || ''); } catch { return ''; } })();
 const CHILD = fileURLToPath(new URL('./sync-child.mjs', import.meta.url));
 
 // KIN_SYNC_SRC is 'user' when a person started this run (a button), otherwise it was scheduled. The server only
@@ -24,7 +26,7 @@ export function loadKey() {
 
 function call(req) {
   const out = execFileSync(process.execPath, [CHILD], {
-    input: JSON.stringify({ src: process.env.KIN_SYNC_SRC === 'user' ? 'user' : 'auto', base: process.env.KIN_SYNC_URL || `https://${SYNC_HOST}`, ...req }),
+    input: JSON.stringify({ ver: VERSION, src: process.env.KIN_SYNC_SRC === 'user' ? 'user' : 'auto', base: process.env.KIN_SYNC_URL || `https://${SYNC_HOST}`, ...req }),
     encoding: 'utf8',
     timeout: 30000,
     stdio: ['pipe', 'pipe', 'pipe'],
