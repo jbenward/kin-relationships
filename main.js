@@ -20,8 +20,11 @@ import {
   newId,
 } from './screen/lib/engine.js';
 import * as k from './src/kin.js';
+import { readAliasFile } from './screen/lib/aliases.js';
 import { publish, publishSecrets, readReplies } from './src/feed.js';
 
+const ALIASES_FILE = 'aliases.json';
+const loadAliases = () => readAliasFile(k.readJson(ALIASES_FILE, null));
 const NOTE_KEY = 'life';
 const VETO_KEY = 'life-veto';
 const PENDING_DAYS = 3; // an unanswered approval lapses
@@ -47,7 +50,7 @@ function syncNote(kinId, ctx) {
   const s = ctx.cfg.settings;
   const active = s.level !== 'off' && !s.paused && (ctx.st.threads.length > 0);
   if (!active) return k.tell(kinId, 'cleared', { key: NOTE_KEY, ttlHours: 0 });
-  k.tell(kinId, buildLifeNote(ctx.cfg, ctx.st), { key: NOTE_KEY, ttlHours: s.ttlHours });
+  k.tell(kinId, buildLifeNote(ctx.cfg, ctx.st, loadAliases()), { key: NOTE_KEY, ttlHours: s.ttlHours });
 }
 
 function lapse(st, now = Date.now()) {
@@ -73,7 +76,7 @@ export function checkKin(kinId, { force = false } = {}) {
   }
   let answer;
   try {
-    answer = k.ask(kinId, buildDevelopmentQuestion(cfg, st));
+    answer = k.ask(kinId, buildDevelopmentQuestion(cfg, st, loadAliases()));
   } catch {
     save(kinId, ctx);
     return `${kinId}: no answer`;

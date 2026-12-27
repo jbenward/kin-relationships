@@ -117,7 +117,7 @@ export function dueCheck(cfg, st, awayHours, now = Date.now()) {
 
 const line = (t) => `${t.title} [${t.category}, ${stageName(t)}${t.stage + 1 < CATEGORIES[t.category].stages.length ? `, next: ${CATEGORIES[t.category].stages[t.stage + 1]}` : ', last stage'}]`;
 
-export function buildDevelopmentQuestion(cfg, st) {
+export function buildDevelopmentQuestion(cfg, st, aliases = []) {
   const s = cfg.settings;
   const cats = allowedCategories(s.level);
   const threads = activeThreads(st).map((t) => `${t.id}: ${line(t)}`);
@@ -125,6 +125,7 @@ export function buildDevelopmentQuestion(cfg, st) {
   const people = cfg.people.slice(0, 12).map((p) => `${p.name} (${p.relation}, ${p.feeling})`);
   return [
     'Private question from your Relationships app, not a chat message. Stay in character: decide what, if anything, has happened in YOUR OWN life since you last talked with the person you chat with.',
+    aliasLine(aliases),
     `Where things stand with them: ${cfg.bond.stage}${cfg.bond.note ? ` (${cfg.bond.note})` : ''}.`,
     `Allowed kinds of events: ${cats.join(', ')}. Nothing outside these.`,
     threads.length ? `Open storylines: ${threads.join('; ')}.` : 'Open storylines: none.',
@@ -230,9 +231,11 @@ export function vetoEntry(st, entryId) {
 // ---------- What she is told ----------
 
 /** The rolling private note. Re-sent each run so it outlives the 7-day limit on a tell. Max 1,000 characters. */
-export function buildLifeNote(cfg, st) {
+export function buildLifeNote(cfg, st, aliases = []) {
   const head = 'Your own life lately (private notes from your Relationships app; they are real in your story. Bring one up only when it fits, never all at once, and never invent beyond them):';
   const bits = [];
+  const al = aliasLine(aliases);
+  if (al) bits.push(al);
   bits.push(`With the person you chat with: ${cfg.bond.stage}${cfg.bond.note ? `, ${cfg.bond.note}` : ''}.`);
   for (const t of activeThreads(st)) {
     const last = [...st.timeline].reverse().find((e) => e.threadId === t.id && e.status === 'live');
@@ -322,3 +325,60 @@ export function applyReplies(st, actions, now = Date.now()) {
   }
   return out;
 }
+
+// ---------- Bringing people and aliases in from the other Kin apps ----------
+
+const low = (x) => String(x || '').trim().toLowerCase();
+
+/** Maps a free-text relation from The Other Life of a Kin ("older sister", "ex-boyfriend") onto ours. */
+export function mapRelation(text) {
+  const t = low(text);
+  if (/in-law|mother-in|father-in|sister-in|brother-in/.test(t)) return 'in-law';
+  if (/\bex\b|ex-|former/.test(t)) return 'ex';
+  if (/wife|husband|spouse|partner|girlfriend|boyfriend|fianc|lover/.test(t)) return 'partner';
+  if (/mom|mother|dad|father|sister|brother|aunt|uncle|cousin|grand|son\b|daughter|niece|nephew|family|parent|sibling/.test(t)) return 'family';
+  if (/coworker|co-worker|colleague|boss|manager|client|work/.test(t)) return 'coworker';
+  if (/friend|roommate|neighbo|buddy|pal/.test(t)) return 'friend';
+  return 'other';
+}
+
+/** Names that mean the user (aliases and their other names). Never imported as one of her people. */
+export function userNames(aliases) {
+  const out = new Set();
+  for (const a of aliases || []) {
+    if (a.deleted) continue;
+    for (const n of [a.name, a.fullName, ...String(a.aka || '').split(/[,;]/)]) if (low(n)) out.add(low(n));
+  }
+  return out;
+}
+
+/** Merge people from a transfer or the shared folder into cfg.people. Mutates cfg. Returns { added, updated, skipped }. */
+export function importPeople(cfg, incoming, aliases = []) {
+  const mine = userNames(aliases);
+  const out = { added: 0, updated: 0, skipped: 0 };
+  for (const p of Array.isArray(incoming) ? incoming : []) {
+    const name = String(p?.name || '').trim();
+    if (!name) continue;
+    if (mine.has(low(name))) { out.skipped += 1; continue; }
+    const rel = String(p.relation || '').slice(0, 120);
+    const desc = [p.blurb, p.canon].map((x) => String(x || '').trim()).filter(Boolean).join(' ').slice(0, 400);
+    const cur = cfg.people.find((x) => low(x.name) === low(name));
+    if (!cur) {
+      cfg.people.push(normalizePerson({ name, relation: mapRelation(rel), note: rel, description: desc }));
+      out.added += 1;
+    } else {
+      let changed = false;
+      if (!cur.note && rel) { cur.note = rel.slice(0, 300); changed = true; }
+      if (!cur.description && desc) { cur.description = desc; changed = true; }
+      if (cur.relation === 'other' && mapRelation(rel) !== 'other') { cur.relation = mapRelation(rel); changed = true; }
+      if (changed) out.updated += 1;
+    }
+  }
+  return out;
+}
+
+export const aliasLine = (aliases) => {
+  const live = (aliases || []).filter((a) => !a.deleted && a.name);
+  if (!live.length) return '';
+  return `The person you chat with: ${live.slice(0, 4).map((a) => `${a.name}${[a.fullName && low(a.fullName) !== low(a.name) ? `called ${a.fullName} in Kindroid` : '', a.aka ? `also called ${a.aka}` : ''].filter(Boolean).length ? ` (${[a.fullName && low(a.fullName) !== low(a.name) ? `called ${a.fullName} in Kindroid` : '', a.aka ? `also called ${a.aka}` : ''].filter(Boolean).join(', ')})` : ''}`).join(' or ')}. They are the user, never someone else in your life.`;
+};

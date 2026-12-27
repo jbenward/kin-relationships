@@ -162,3 +162,32 @@ test('taken back in Secrets, Secrets removes the storyline and reports what to c
   assert.equal(st.threads.length, 0);
   assert.equal(r.vetoed.length, 1);
 });
+
+test('importing people: relations map, the user is skipped, existing people are kept', () => {
+  const c = E.defaultConfig();
+  const aliases = [{ id: 'a1', name: 'Ben', fullName: 'Ben Ward', aka: 'Mr. Ward, Benny', note: '', updatedAt: '2026-01-01T00:00:00Z' }];
+  const r = E.importPeople(c, [
+    { name: 'Jodie', relation: 'older sister', blurb: 'Bossy and funny.' },
+    { name: 'Ben', relation: 'husband' },
+    { name: 'benny', relation: 'friend' },
+    { name: 'Marcus', relation: 'ex-boyfriend' },
+    { name: 'Mother-in-law Pat', relation: 'mother-in-law' },
+  ], aliases);
+  assert.deepEqual(r, { added: 3, updated: 0, skipped: 2 });
+  assert.deepEqual(c.people.map((p) => p.relation), ['family', 'ex', 'in-law']);
+  assert.equal(c.people[0].description, 'Bossy and funny.');
+  c.people[0].feeling = 'loves you';
+  const r2 = E.importPeople(c, [{ name: 'JODIE', relation: 'sister', blurb: 'changed' }], aliases);
+  assert.equal(c.people[0].feeling, 'loves you');
+  assert.equal(c.people[0].description, 'Bossy and funny.');
+  assert.equal(r2.added, 0);
+});
+
+test('the user alias is told to her as the user, in the note and the question', () => {
+  const c = E.defaultConfig(); c.settings.level = 'life';
+  const aliases = [{ id: 'a1', name: 'Ben', fullName: 'Ben Ward', aka: 'Mr. Ward', updatedAt: 'x' }];
+  assert.match(E.buildDevelopmentQuestion(c, E.defaultState(), aliases), /Ben \(called Ben Ward in Kindroid, also called Mr\. Ward\)/);
+  const st = E.defaultState();
+  st.threads.push({ id: 't', title: 'x', category: 'life', stage: 0, status: 'active', people: [], secret: false });
+  assert.match(E.buildLifeNote(c, st, aliases), /never someone else in your life/);
+});

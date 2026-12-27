@@ -1,5 +1,7 @@
 // Relationships screen. Talks to the platform with postMessage, like the other Kin apps.
 import * as E from './lib/engine.js';
+import * as A from './lib/aliases.js';
+import * as T from './lib/transfer.js';
 
 
 const inFrame = window.parent !== window;
@@ -143,7 +145,7 @@ function mock(msg) {
 }
 
 // ---------- State ----------
-const app = { kins: [], kinId: null, cfg: E.normalizeConfig(null), st: E.normalizeState(null), tab: 'now', busy: false, loaded: false };
+const app = { aliases: [], pasteBox: false, kins: [], kinId: null, cfg: E.normalizeConfig(null), st: E.normalizeState(null), tab: 'now', busy: false, loaded: false };
 const kinName = () => app.kins.find((k) => k.id === app.kinId)?.name || 'your Kin';
 
 async function loadKin(id) {
@@ -153,6 +155,7 @@ async function loadKin(id) {
   try {
     const cfg = await readFile(paths(id).config, null);
     const st = await readFile(paths(id).state, null);
+    app.aliases = A.readAliasFile(await readFile('aliases.json', null));
     if (app.kinId !== id) return;
     app.cfg = E.normalizeConfig(cfg);
     app.st = E.normalizeState(st);
@@ -234,6 +237,17 @@ function viewTimeline() {
     </div>`).join('')}</div>`;
 }
 
+function viewBringIn() {
+  const you = A.liveAliases(app.aliases);
+  return `<div class="card"><h2>Bring in from your other apps</h2>
+    <p class="muted small">Press <b>Copy everything</b> in The Other Life of a Kin (or Random Events, Secrets, Secrets), then <b>Paste</b> here. Your own names are never added as people in her life.</p>
+    <div class="row"><button class="btn primary" data-paste>Paste</button><button class="btn" data-pull>Pull from shared folder</button><button class="btn" data-copy>Copy everything</button></div>
+    ${app.pasteBox ? `<p class="small muted" style="margin:8px 0 4px">This device won't let the app read the clipboard directly. ${esc(T.pasteHint())}: it imports as soon as it lands.</p><textarea id="pasteTarget" placeholder="Paste here"></textarea>` : ''}
+    <h3 style="margin-top:12px">You (the person she chats with)</h3>
+    ${you.length ? you.map((a) => `<div class="row" data-aid="${esc(a.id)}"><span class="grow"><b>${esc(a.name)}</b>${a.fullName ? ` <span class="muted small">${esc(a.fullName)}</span>` : ''}${a.aka ? ` <span class="muted small">also ${esc(a.aka)}</span>` : ''}</span><button class="btn ghost danger" data-del-alias>Remove</button></div>`).join('') : '<p class="muted small">No names yet. Paste brings them in, or add one below. She is told these are you, never someone in her life.</p>'}
+    <div class="row"><input type="text" id="newAlias" class="grow" maxlength="60" placeholder="Your name, e.g. Ben"><button class="btn" data-add-alias>Add</button></div></div>`;
+}
+
 function viewPeople() {
   const rows = app.cfg.people.map((p) => `
     <div class="item" data-pid="${esc(p.id)}"><div class="row"><b class="grow">${esc(p.name)}</b><button class="btn ghost danger" data-del-person>Remove</button></div>
@@ -242,7 +256,7 @@ function viewPeople() {
       <input type="text" data-f="note" maxlength="300" placeholder="Note, e.g. Calls every Sunday" value="${esc(p.note)}" style="width:100%;margin-top:6px">
       <textarea data-f="description" maxlength="400" placeholder="Describe them (personality, looks, style). Kept for later, when they could become a Kin of their own.">${esc(p.description)}</textarea>
       <div class="small muted">Played by: ${p.driver === 'kin' ? 'their own Kin' : `${esc(kinName())}, as an NPC`}</div></div>`).join('');
-  return `<div class="card"><h2>People in ${esc(kinName())}'s life</h2>
+  return `${viewBringIn()}<div class="card"><h2>People in ${esc(kinName())}'s life</h2>
     <p class="muted small">Family, friends, in-laws. How they feel about you shapes what she is told.</p>${rows || '<p class="muted">No one yet.</p>'}
     <div class="row"><input type="text" id="newName" class="grow" maxlength="60" placeholder="Add a person, e.g. Jodie"><button class="btn primary" data-add-person>Add</button></div></div>`;
 }
@@ -296,9 +310,80 @@ document.querySelector('.tabs').addEventListener('click', (e) => {
   if (app.tab !== 'settings' && app.tab !== 'people') reloadState().then(render);
 });
 
-view.addEventListener('click', (e) => {
+async function saveAliases(list) {
+  app.aliases = list;
+  await writeFile('aliases.json', A.aliasFile(list));
+}
+
+// Merge people into every attached Kin the transfer has a circle for; the current Kin's config is kept in memory.
+async function importFor(kinCircles) {
+  const added = { added: 0, updated: 0, skipped: 0 };
+  for (const kin of app.kins) {
+    const people = kinCircles[kin.id]?.people;
+    if (!people || !people.length) continue;
+    const isCur = kin.id === app.kinId;
+    const cfg = isCur ? app.cfg : E.normalizeConfig(await readFile(paths(kin.id).config, null));
+    const r = E.importPeople(cfg, people, app.aliases);
+    added.added += r.added; added.updated += r.updated; added.skipped += r.skipped;
+    if (r.added || r.updated) await writeFile(paths(kin.id).config, cfg);
+  }
+  return added;
+}
+
+async function importTransferText(text) {
+  const r = T.parseTransfer(text);
+  if (!r.ok) { app.pasteBox = true; render(); toast(r.error); return; }
+  if (r.aliases.length) await saveAliases(A.mergeAliases(app.aliases, r.aliases).aliases);
+  const res = await importFor(r.circles);
+  const known = new Set(app.kins.map((k) => k.id));
+  const skippedKins = Object.keys(r.circles).filter((id) => !known.has(id)).length;
+  app.pasteBox = false;
+  toast(T.describeImport({ aliasCount: r.aliases.length, added: res.added, updated: res.updated, skippedKins }));
+  render();
+}
+
+async function pullShared() {
+  const circles = {};
+  for (const kin of app.kins) {
+    const f = await readFile(`shared/kin-people/${kin.id}.json`, null).catch(() => null);
+    if (f && Array.isArray(f.people)) circles[kin.id] = { people: f.people };
+  }
+  const al = await readFile('shared/kin-aliases.json', null).catch(() => null);
+  const aliases = A.readAliasFile(al);
+  if (!Object.keys(circles).length && !aliases.length) { toast("Nothing there. This only works on your own account, after The Other Life of a Kin has run. Try Paste instead."); return; }
+  if (aliases.length) await saveAliases(A.mergeAliases(app.aliases, aliases).aliases);
+  const res = await importFor(circles);
+  toast(T.describeImport({ aliasCount: aliases.length, added: res.added, updated: res.updated, skippedKins: 0 }));
+  render();
+}
+
+T.listenForPaste((text) => importTransferText(text));
+
+view.addEventListener('click', async (e) => {
   const t = e.target.closest('button');
   if (!t) return;
+  if (t.hasAttribute('data-paste')) {
+    const text = await T.readClipboard();
+    if (text === null) { app.pasteBox = true; return render(); }
+    return importTransferText(text);
+  }
+  if (t.hasAttribute('data-pull')) return pullShared();
+  if (t.hasAttribute('data-copy')) {
+    const circles = { [app.kinId]: { kinName: kinName(), people: app.cfg.people.map((p) => ({ name: p.name, relation: p.note || p.relation, blurb: p.description })) } };
+    const text = T.buildTransfer({ from: 'relationships', aliases: app.aliases, circles });
+    return toast((await T.copyText(text)) ? 'Copied. Open another Kin app and press Paste.' : "Couldn't copy here. Try again.");
+  }
+  if (t.hasAttribute('data-add-alias')) {
+    const name = document.getElementById('newAlias').value.trim();
+    if (!name) return;
+    await saveAliases(A.mergeAliases(app.aliases, [A.newAlias(name)]).aliases);
+    return render();
+  }
+  if (t.hasAttribute('data-del-alias')) {
+    const id = t.closest('[data-aid]').dataset.aid;
+    await saveAliases(app.aliases.map((a) => (a.id === id ? { ...a, deleted: true, updatedAt: new Date().toISOString() } : a)));
+    return render();
+  }
   if (t.dataset.act) return act(t.dataset.act, t.dataset.id ? { id: t.dataset.id } : {});
   if (t.dataset.tabGo) { app.tab = t.dataset.tabGo; return render(); }
   if (t.hasAttribute('data-pause')) { app.cfg.settings.paused = !app.cfg.settings.paused; saveCfg(); return render(); }
