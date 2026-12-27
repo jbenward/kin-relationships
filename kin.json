@@ -1,7 +1,7 @@
 {
   "kin": 1,
   "name": "Relationships",
-  "purpose": "Lets your Kin have a life between chats, at a level you choose, with a timeline and her people. Off by default; you approve what happens.",
+  "purpose": "Lets your Kin have a life between chats, at a level you choose, with a timeline and her people. Off by default; you approve what happens. Optional sync via kin-sync.kinapps-sync.workers.dev.",
   "triggers": [
     {
       "on": "schedule",
@@ -118,6 +118,17 @@
         "required": [
           "kin"
         ]
+      },
+      "by": [
+        "user"
+      ]
+    },
+    {
+      "name": "sync_now",
+      "description": "Shares your characters and each Kin's people with your other apps through the sync server, and fetches theirs.",
+      "input": {
+        "type": "object",
+        "properties": {}
       },
       "by": [
         "user"

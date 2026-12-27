@@ -34,8 +34,16 @@ export const defaultSettings = () => ({
   maxPerWeek: 3,
   maxActive: 4,
   ttlHours: 168,
-  feed: 'folder', // 'folder' = shared folder (your own account only), 'off'
+  feed: 'global', // this Kin: 'global' = follow the global setting, or its own 'folder' / 'sync' / 'off'
+  feedV: 2,
 });
+
+// Sharing with other apps is set once for everyone (sharing.json), and each Kin follows it unless overridden.
+export const FEED_MODES = ['folder', 'sync', 'off'];
+export const defaultSharing = () => ({ feed: 'folder' });
+export const normalizeSharing = (x) => ({ feed: FEED_MODES.includes(x?.feed) ? x.feed : 'folder' });
+/** What a Kin really does: its own setting when it has one, otherwise the global one. */
+export const effectiveFeed = (kinFeed, sharing) => (FEED_MODES.includes(kinFeed) ? kinFeed : normalizeSharing(sharing).feed);
 
 export const defaultConfig = () => ({ settings: defaultSettings(), people: [], bond: { stage: 'friends', note: '' } });
 export const defaultState = () => ({ threads: [], timeline: [], pending: [], lastRunAt: null, lastDevAt: null, devTimes: [] });
@@ -53,6 +61,10 @@ export function normalizeConfig(c) {
   }
   s.ttlHours = Math.min(168, Math.max(1, s.ttlHours));
   s.paused = !!s.paused;
+  // Before the global setting, every Kin was saved with 'folder' as its default. Those follow the global one now.
+  // A Kin that was set to 'off' (or 'sync') keeps that, so nothing starts sharing that was not.
+  if (c?.settings?.feedV !== 2) { if (c?.settings?.feed === 'folder' || !c?.settings?.feed) s.feed = 'global'; s.feedV = 2; }
+  if (s.feed !== 'global' && !FEED_MODES.includes(s.feed)) s.feed = 'global';
   const people = Array.isArray(c?.people) ? c.people.filter((p) => p && p.name).map(normalizePerson) : [];
   const bond = { ...d.bond, ...((c && c.bond) || {}) };
   if (!BOND_STAGES.includes(bond.stage)) bond.stage = 'friends';

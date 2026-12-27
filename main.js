@@ -3,6 +3,8 @@
 import { readFileSync } from 'node:fs';
 import {
   normalizeConfig,
+  normalizeSharing,
+  effectiveFeed,
   normalizeState,
   dueCheck,
   hoursSinceChat,
@@ -22,8 +24,13 @@ import {
 import * as k from './src/kin.js';
 import { readAliasFile } from './screen/lib/aliases.js';
 import { publish, publishSecrets, readReplies } from './src/feed.js';
+import { syncPut, syncList, loadKey } from './src/sync.js';
+import { KIND, buildPayload, buildInbox } from './src/hub.js';
+import { normalizeSharing as normalizePeopleSharing } from './screen/lib/sharing.js';
 
 const ALIASES_FILE = 'aliases.json';
+export const SHARING_FILE = 'sharing.json';
+const feedFor = (cfg) => effectiveFeed(cfg.settings.feed, normalizeSharing(k.readJson(SHARING_FILE, null)));
 const loadAliases = () => readAliasFile(k.readJson(ALIASES_FILE, null));
 const NOTE_KEY = 'life';
 const VETO_KEY = 'life-veto';
@@ -41,8 +48,8 @@ function load(kinId) {
 
 function save(kinId, ctx) {
   k.writeJson(ctx.p.state, ctx.st);
-  publish(ctx.cfg.settings.feed, kinId, buildSnapshot(kinId, ctx.cfg, ctx.st));
-  publishSecrets(ctx.cfg.settings.feed, kinId, buildSecretsExport(kinId, ctx.cfg, ctx.st));
+  publish(feedFor(ctx.cfg), kinId, buildSnapshot(kinId, ctx.cfg, ctx.st));
+  publishSecrets(feedFor(ctx.cfg), kinId, buildSecretsExport(kinId, ctx.cfg, ctx.st));
 }
 
 /** Re-send the rolling note (or take it back when nothing is live or the app is off/paused). */
@@ -64,7 +71,7 @@ export function checkKin(kinId, { force = false } = {}) {
   const { cfg, st } = ctx;
   lapse(st);
   // What the user did in Secrets, Secrets (looked, she confessed, taken back) comes first.
-  const rep = applyReplies(st, readReplies(cfg.settings.feed, kinId));
+  const rep = applyReplies(st, readReplies(feedFor(cfg), kinId));
   for (const e of rep.vetoed) k.tell(kinId, buildVetoNote(e), { key: VETO_KEY, ttlHours: 72 });
   const away = hoursSinceChat(k.chat(kinId, 3));
   const due = force && cfg.settings.level !== 'off' && !cfg.settings.paused ? 'ok' : dueCheck(cfg, st, away);
@@ -107,7 +114,35 @@ function eachKin(fn) {
 
 const kinIdFrom = (msg) => msg.kin || msg.input?.kin || null;
 
+/** Shares aliases and each Kin's people with the other apps through the sync server, and fetches theirs into sync/inbox.json.
+ *  People only: no storylines, no secrets. The screen applies the inbox with its own import, so nothing is overwritten. */
+function syncPeople() {
+  try {
+    if (!loadKey()) return 'Sync is off: make or paste a sync key on the screen first.';
+    const sharing = normalizePeopleSharing(k.readJson('people-sync.json', null));
+    const kins = k.listKins();
+    const first = kins[0]?.id || '-';
+    const circles = {};
+    for (const kin of kins) {
+      const cfg = load(kin.id).cfg;
+      circles[kin.id] = { kinName: kin.name, people: cfg.people.map((p) => ({ name: p.name, relation: p.note || p.relation, blurb: p.description })) };
+    }
+    syncPut('relationships', first, KIND, 'relationships', buildPayload({ app: 'relationships', aliases: k.readJson(ALIASES_FILE, null), circles, sharing }));
+    const items = syncList('relationships', first, KIND);
+    k.writeJson('sync/inbox.json', buildInbox({ app: 'relationships', items, sharing }));
+    k.writeJson('sync/last.json', { at: new Date().toISOString(), note: items.some((i) => i.id !== 'relationships') ? 'other apps found' : 'no other app has shared yet' });
+    return 'Synced.';
+  } catch (e) {
+    return `Sync did not work: ${String(e.message || e).slice(0, 120)}`;
+  }
+}
+
+function onSyncNow() {
+  k.end(syncPeople());
+}
+
 function onSchedule() {
+  syncPeople();
   const { kins, notes } = eachKin((id) => checkKin(id));
   k.end(kins.length ? notes.join('; ') : 'No Kins attached yet.');
 }
@@ -194,6 +229,7 @@ export function main(raw) {
     if (msg.trigger === 'schedule') return onSchedule();
     if (msg.trigger === 'action') {
       switch (msg.action) {
+        case 'sync_now': return onSyncNow();
         case 'run_now': return onRunNow(msg);
         case 'approve': return onApprove(msg);
         case 'decline': return onDecline(msg);

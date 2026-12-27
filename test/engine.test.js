@@ -191,3 +191,18 @@ test('the user alias is told to her as the user, in the note and the question', 
   st.threads.push({ id: 't', title: 'x', category: 'life', stage: 0, status: 'active', people: [], secret: false });
   assert.match(E.buildLifeNote(c, st, aliases), /never someone else in your life/);
 });
+
+test('sharing: a Kin follows the global setting unless it has its own, and old configs migrate safely', async () => {
+  const { effectiveFeed, normalizeSharing, normalizeConfig } = await import('../screen/lib/engine.js');
+  assert.equal(effectiveFeed('global', { feed: 'sync' }), 'sync');
+  assert.equal(effectiveFeed('off', { feed: 'sync' }), 'off'); // off for one Kin while global is on
+  assert.equal(effectiveFeed('sync', { feed: 'off' }), 'sync'); // on for one Kin while global is off
+  assert.equal(effectiveFeed('global', null), 'folder');
+  assert.equal(normalizeSharing({ feed: 'nope' }).feed, 'folder');
+  // saved before the global setting: the old default 'folder' now follows global; 'off' stays off
+  assert.equal(normalizeConfig({ settings: { feed: 'folder' } }).settings.feed, 'global');
+  assert.equal(normalizeConfig({ settings: { feed: 'off' } }).settings.feed, 'off');
+  assert.equal(normalizeConfig({ settings: { feed: 'sync' } }).settings.feed, 'sync');
+  assert.equal(normalizeConfig(null).settings.feed, 'global');
+  assert.equal(normalizeConfig({ settings: { feed: 'off', feedV: 2 } }).settings.feed, 'off');
+});
