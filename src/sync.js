@@ -10,6 +10,9 @@ export const SYNC_HOST = 'kin-sync.kinapps-sync.workers.dev';
 export const KEY_FILE = 'sync/key.json';
 const CHILD = fileURLToPath(new URL('./sync-child.mjs', import.meta.url));
 
+// KIN_SYNC_SRC is 'user' when a person started this run (a button), otherwise it was scheduled. The server only
+// counts the two apart, so its traffic-by-hour chart shows when people are really active.
+
 /** The sync key the person made (or pasted in) on the app's screen, or null when sync is not set up. */
 export function loadKey() {
   try {
@@ -21,7 +24,7 @@ export function loadKey() {
 
 function call(req) {
   const out = execFileSync(process.execPath, [CHILD], {
-    input: JSON.stringify({ base: process.env.KIN_SYNC_URL || `https://${SYNC_HOST}`, ...req }),
+    input: JSON.stringify({ src: process.env.KIN_SYNC_SRC === 'user' ? 'user' : 'auto', base: process.env.KIN_SYNC_URL || `https://${SYNC_HOST}`, ...req }),
     encoding: 'utf8',
     timeout: 30000,
     stdio: ['pipe', 'pipe', 'pipe'],

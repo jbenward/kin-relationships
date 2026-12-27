@@ -57,6 +57,7 @@ test('what goes to the server is ciphertext, and only the same key reads it back
     assert.ok(!put.body.includes('Jodie') && !put.url.includes(key.replace(/-/g, '')), 'plain text or key leaked');
     assert.match(put.url, /^\/v1\/[0-9a-f]{64}\//);
     assert.equal(put.headers['x-app'], 'relationships');
+    assert.equal(put.headers['x-src'], 'auto');
     // a different key finds nothing
     writeFileSync(join(dir, 'files/sync/key.json'), JSON.stringify({ key: makeKey() }));
     const other = JSON.parse(await run(script.replace(/const a = .*\n/, 'const a = false;\n'), env));

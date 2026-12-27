@@ -8,7 +8,7 @@ const raw = keyBytes(req.key);
 const derive = (info, len) => Buffer.from(hkdfSync('sha256', raw, 'kin-sync-v1', info, len));
 const box = derive('box', 32).toString('hex');
 const aes = derive('aes', 32);
-const headers = { 'x-app': String(req.app || '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 32), 'x-kin': String(req.kinId || '-') };
+const headers = { 'x-app': String(req.app || '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 32), 'x-kin': String(req.kinId || '-'), 'x-src': req.src === 'user' ? 'user' : 'auto' };
 
 function seal(value) {
   const iv = randomBytes(12);
