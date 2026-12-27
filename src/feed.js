@@ -1,7 +1,7 @@
 // The one place that shares data with other apps. Today: the account's shared folder (works on your own
 // account only; a copy from the App Library cannot reach it, so every call fails soft). Later: a server.
 import * as k from './kin.js';
-import { syncPut } from './sync.js';
+import { syncPut, syncList } from './sync.js';
 
 export const FEED_DIR = 'shared/relationships';
 
@@ -46,20 +46,26 @@ const safe = (id) => String(id).replace(/[^A-Za-z0-9_-]/g, '_');
 
 export function publishSecrets(mode, kinId, data) {
   if (mode === 'off') return false;
+  let ok = false;
   try {
     k.writeJson(`${PRIVATE_DIR}/${safe(kinId)}.json`, data);
-    return true;
-  } catch {
-    return false;
-  }
+    ok = true;
+  } catch { /* a Library copy has no shared folder */ }
+  // Through the sync server: only Secrets, Secrets reads this kind. Intimacy Tracker never does.
+  if (mode === 'sync' && syncPut('relationships', kinId, 'rel-private', safe(kinId), data)) ok = true;
+  return ok;
 }
 
 export function readReplies(mode, kinId) {
   if (mode === 'off') return [];
+  let out = [];
   try {
     const r = k.readJson(`${PRIVATE_DIR}/${safe(kinId)}.reply.json`, null);
-    return Array.isArray(r?.actions) ? r.actions : [];
-  } catch {
-    return [];
+    if (Array.isArray(r?.actions)) out = r.actions;
+  } catch { /* none */ }
+  if (mode === 'sync') {
+    const it = syncList('relationships', kinId, 'rel-reply').find((x) => x.id === safe(kinId));
+    if (Array.isArray(it?.value?.actions)) out = [...out, ...it.value.actions];
   }
+  return out;
 }
