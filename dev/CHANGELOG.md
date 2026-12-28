@@ -8,3 +8,6 @@ Secrets hand-off: private `shared/relationships-private/<kin>.json` (sealed unde
 
 ## 0.3.0
 Import people and aliases (Paste, shared-folder pull, Copy everything). Aliases live in aliases.json; she is told they are the user.
+
+## 0.5.1
+New opt-in box "Also sync private story details" (off by default). Hidden storylines and their replies go over the sync server only if ticked; unticking overwrites them on the server. Clearer sync wording (nightly sync, what the server sees).
