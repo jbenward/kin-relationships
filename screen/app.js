@@ -308,8 +308,8 @@ function viewSettings() {
     <div class="card"><h2>Sharing storylines: ${esc(kinName())}</h2>
       <label class="opt"><input type="radio" name="feed" value="global" ${s.feed === 'global' ? 'checked' : ''}> <span><b>Use the setting for all Kins</b><br><span class="muted small">Currently: ${esc(FEED_LABEL[app.sharing.feed])}.</span></span></label>
       ${feedOptions('feed', s.feed)}</div>
-    <div id="syncHost"></div>
-    <div class="card"><p class="small muted">This app reads only when you last chatted (never what was said). It asks ${esc(kinName())} one short question a few times a day, only when a level is on.</p></div>`;
+    <div class="card"><p class="small muted">This app reads only when you last chatted (never what was said). It asks ${esc(kinName())} one short question a few times a day, only when a level is on. Changes here save as you make them.</p></div>
+    <div id="syncHost"></div>`;
 }
 
 function render() {
@@ -359,6 +359,7 @@ const chrome = C.mountChrome({
   host: document.getElementById('chrome'), title: 'Relationships', tab: 'now',
   tabs: [['now', 'Now'], ['timeline', 'Timeline'], ['people', 'People'], ['aliases', 'Aliases'], ['settings', 'Settings'], ['how', 'How to use']],
   onKin: (id) => loadKin(id),
+  onLog: (t) => panel.logger.add(t),
   onAlias: async (id) => { app.myAlias = id; await writeFile(C.MY_ALIAS_FILE, { id }); toast('Saved. Your Kin will be told you are chatting as this alias.'); },
   onTab: (t) => { app.tab = t; render(); if (t !== 'settings' && t !== 'people' && t !== 'how' && t !== 'aliases') reloadState().then(render); },
 });
