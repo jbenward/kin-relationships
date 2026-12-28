@@ -57,6 +57,15 @@ export function publishSecrets(mode, kinId, data, extras = false) {
   return ok;
 }
 
+// One list answers for every Kin on the key, so ask once and keep it for a minute, not once per Kin.
+let replyMemo = null;
+const allReplies = (kinId) => {
+  if (replyMemo && Date.now() - replyMemo.at < 60000) return replyMemo.items;
+  const items = syncList('relationships', kinId, 'rel-reply');
+  replyMemo = { at: Date.now(), items };
+  return items;
+};
+
 export function readReplies(mode, kinId, extras = false) {
   if (mode === 'off') return [];
   let out = [];
@@ -65,7 +74,7 @@ export function readReplies(mode, kinId, extras = false) {
     if (Array.isArray(r?.actions)) out = r.actions;
   } catch { /* none */ }
   if (mode === 'sync' && extras) {
-    const it = syncList('relationships', kinId, 'rel-reply').find((x) => x.id === safe(kinId));
+    const it = allReplies(kinId).find((x) => x.id === safe(kinId));
     if (Array.isArray(it?.value?.actions)) out = [...out, ...it.value.actions];
   }
   return out;
