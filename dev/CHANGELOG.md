@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0
+
+- Aliases tab: tick which Kins know which alias. A Kin is only told about the aliases ticked for her. The alias list moved off People.
+
 ## 0.1.0
 First version: levels, ask-first, storylines, timeline, people, bond, folder feed.
 
