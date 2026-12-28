@@ -319,6 +319,40 @@ export function parseBond(text) {
   return found ? { stage: found, note } : null;
 }
 
+// ---------- Affairs seen in Intimacy Tracker's log (opt-in over there) ----------
+
+/**
+ * Turn Intimacy Tracker's short summary ({ affairs: [{ who, started: 'YYYY-MM', ongoing } | { who, started, ended: 'YYYY-MM' }] })
+ * into hidden affair storylines. Never doubles one that already has the same person, and never brings back one you took back.
+ * Mutates st. Returns true when something changed.
+ */
+export function applyAffairs(st, summary, now = Date.now()) {
+  const list = Array.isArray(summary?.affairs) ? summary.affairs : [];
+  st.affairSeen = Array.isArray(st.affairSeen) ? st.affairSeen : [];
+  const month = /^\d{4}-\d{2}$/;
+  let changed = false;
+  for (const a of list.slice(0, 8)) {
+    const who = String(a?.who || '').trim().slice(0, 60);
+    if (!who || !month.test(String(a.started || ''))) continue;
+    const ended = month.test(String(a.ended || '')) && !a.ongoing ? a.ended : '';
+    const mine = st.threads.find((t) => t.category === 'infidelity' && t.people.some((n) => n.toLowerCase() === who.toLowerCase()));
+    if (mine) {
+      // Already known (its own, or one she made up): only close an affair this log says is over.
+      if (mine.source === 'intimacy-tracker' && ended && mine.status === 'active') { mine.status = 'closed'; mine.endedAt = `${ended}-15T00:00:00.000Z`; mine.outcome = 'ended'; changed = true; }
+      continue;
+    }
+    const key = `${who.toLowerCase()}|${a.started}`;
+    if (st.affairSeen.includes(key)) continue;
+    st.affairSeen = [...st.affairSeen, key].slice(-40);
+    const at = new Date(now).toISOString();
+    const t = { id: newId('t'), title: `Affair with ${who}`, category: 'infidelity', people: [who], stage: 3, status: ended ? 'closed' : 'active', secret: true, source: 'intimacy-tracker', startedAt: `${a.started}-01T00:00:00.000Z`, lastStageAt: at, ...(ended ? { endedAt: `${ended}-15T00:00:00.000Z`, outcome: 'ended' } : {}) };
+    st.threads.push(t);
+    st.timeline.push({ id: newId('e'), at, threadId: t.id, kind: 'new', category: 'infidelity', stage: stageName(t), mood: ended ? 'guilty' : 'conflicted', people: [who], secret: true, text: `Seen in Intimacy Tracker: an affair with ${who}, from ${a.started}${ended ? ` to ${ended}` : ', still going on'}.`, status: 'live' });
+    changed = true;
+  }
+  return changed;
+}
+
 // ---------- Private hand-off to Secrets, Secrets (a separate file that Intimacy Tracker never reads) ----------
 
 /** Her own secrets, for the Secrets, Secrets app. Sealed (hidden until opened) when events arrive as surprises. */

@@ -2,6 +2,10 @@
 
 
 
+## 0.8.1
+
+- Takes in the short affair summary Intimacy Tracker can send (only if its own box is ticked): who, the month it started, and the month it ended or that it is ongoing. It becomes a hidden storyline, never doubles one that already has that person, closes when the log says it is over, and does not come back once you take it back. Over the sync server it is read only with "Also sync private story details" ticked here too.
+
 ## 0.8.0
 
 - A storyline that ends is kept with its start and end, and shows how long it lasted. A secret that ended without being found out stays secret, shows under "Behind her" on the Now tab, and goes to Secrets, Secrets as a past secret.

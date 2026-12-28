@@ -261,3 +261,24 @@ test('a hidden storyline reaches the feed once you have looked at it', () => {
   st.threads[0].revealed = true;
   assert.equal(E.buildSnapshot('k', cfg, st).storylines.length, 1);
 });
+
+test('affairs seen in Intimacy Tracker become hidden storylines once, and an ended one closes', () => {
+  const st = E.defaultState();
+  const now = Date.parse('2026-12-27T00:00:00Z');
+  assert.equal(E.applyAffairs(st, { affairs: [{ who: 'Dev', started: '2026-09', ongoing: true }, { who: 'Rex', started: '2026-02', ended: '2026-04' }, { who: '', started: '2026-01' }, { who: 'Bad', started: 'soon' }] }, now), true);
+  assert.equal(st.threads.length, 2);
+  const dev = st.threads.find((t) => t.people[0] === 'Dev');
+  const rex = st.threads.find((t) => t.people[0] === 'Rex');
+  assert.equal(dev.secret, true); assert.equal(dev.status, 'active');
+  assert.equal(rex.status, 'closed'); assert.equal(E.outcomeText(rex), 'ended after 2 months, never found out');
+  // No doubling, even when she already has one with that person.
+  assert.equal(E.applyAffairs(st, { affairs: [{ who: 'dev', started: '2026-09', ongoing: true }] }, now), false);
+  assert.equal(st.threads.length, 2);
+  // Later the log says it is over: it closes.
+  assert.equal(E.applyAffairs(st, { affairs: [{ who: 'Dev', started: '2026-09', ended: '2026-12' }] }, now), true);
+  assert.equal(dev.status, 'closed');
+  // Taking it back means it does not return.
+  E.vetoEntry(st, st.timeline.find((e) => e.threadId === rex.id).id);
+  assert.equal(E.applyAffairs(st, { affairs: [{ who: 'Rex', started: '2026-02', ended: '2026-04' }] }, now), false);
+  assert.equal(st.threads.some((t) => t.people[0] === 'Rex'), false);
+});
