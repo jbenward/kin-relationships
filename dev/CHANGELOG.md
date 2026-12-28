@@ -4,6 +4,7 @@
 
 ## 0.8.2
 
+- In Surprise me mode, hidden storylines (open, ended or in the Timeline) now show as "Something she's keeping" in this app until you have looked at them in Secrets, Secrets. Ask me first still shows them, since you approved them.
 - Writes one short phrase per hidden storyline (for example "an affair with Dev (going on for 3 months)") to the shared folder for Random Events' optional clue suggestions. Over the sync server it is sent only with "Also sync private story details" ticked.
 
 ## 0.8.1

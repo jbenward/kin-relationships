@@ -198,6 +198,10 @@ const ago = (iso) => {
   const h = (Date.now() - Date.parse(iso)) / 3600e3;
   return h < 1 ? 'just now' : h < 48 ? `${Math.round(h)}h ago` : `${Math.round(h / 24)}d ago`;
 };
+// In Surprise me mode a hidden storyline stays covered here until you have looked at it in Secrets, Secrets.
+const coveredThread = (t) => !!t && t.secret === true && app.cfg.settings.approval === 'auto' && !t.revealed;
+const coveredEntry = (e) => e.secret === true && coveredThread(app.st.threads.find((t) => t.id === e.threadId) || { secret: true });
+const coverCard = '<div class="item"><b>🔒 Something she\'s keeping</b><div class="small muted">Look at it in Secrets, Secrets to uncover it.</div></div>';
 const moodChip = (m) => `<span class="chip mood-${esc(m)}">${esc(m)}</span>`;
 
 function viewNow() {
@@ -226,18 +230,19 @@ function viewNow() {
       ${sug ? `<p class="small">She says: <b>${esc(sug.stage)}</b>${sug.note ? ` · ${esc(sug.note)}` : ''} <button class="btn ghost" data-use-bond>Use this</button></p>` : ''}
     </div>
     <div class="card"><h2>Open storylines</h2>${threads.length ? threads.map((t) => {
+      if (coveredThread(t)) return coverCard;
       const stages = E.CATEGORIES[t.category].stages;
       return `<div class="item"><b>${esc(t.title)}</b> <span class="muted small">${esc(t.category)}${t.secret ? ' · secret' : ''}${E.outcomeText(t) ? ` · ${esc(E.outcomeText(t))}` : ''}</span>
         <div class="steps">${stages.map((n, i) => `<i class="${i < t.stage ? 'done' : i === t.stage ? 'cur' : ''}" title="${esc(n)}"></i>`).join('')}</div>
         <div class="small muted">${esc(E.stageName(t))}${t.people.length ? ` · ${esc(t.people.join(', '))}` : ''}</div></div>`;
     }).join('') : '<p class="muted">Nothing open.</p>'}</div>
-    ${(() => { const past = E.pastThreads(app.st); return past.length ? `<div class="card"><h2>Behind her</h2>${past.map((t) => `<div class="item"><b>${esc(t.title)}</b> <span class="muted small">${esc(t.category)}${t.secret ? ' · still secret' : ''}</span><div class="small muted">${esc(E.outcomeText(t))}${t.people.length ? ` · ${esc(t.people.join(', '))}` : ''}</div></div>`).join('')}<p class="small muted">These can still weigh on her: guilt if it stayed secret, some relief if it came out.</p></div>` : ''; })()}`;
+    ${(() => { const past = E.pastThreads(app.st); return past.length ? `<div class="card"><h2>Behind her</h2>${past.map((t) => coveredThread(t) ? coverCard : `<div class="item"><b>${esc(t.title)}</b> <span class="muted small">${esc(t.category)}${t.secret ? ' · still secret' : ''}</span><div class="small muted">${esc(E.outcomeText(t))}${t.people.length ? ` · ${esc(t.people.join(', '))}` : ''}</div></div>`).join('')}<p class="small muted">These can still weigh on her: guilt if it stayed secret, some relief if it came out.</p></div>` : ''; })()}`;
 }
 
 function viewTimeline() {
   const items = [...app.st.timeline].reverse();
   if (!items.length) return '<div class="card"><p class="muted">Nothing has happened yet.</p></div>';
-  return `<div class="card">${items.map((e) => `
+  return `<div class="card">${items.map((e) => coveredEntry(e) ? coverCard : `
     <div class="item ${e.status === 'vetoed' ? 'struck' : ''}">
       <div>${moodChip(e.mood)} <span class="muted small">${ago(e.at)} · ${esc(e.category)} · ${esc(e.stage)}${e.secret ? ' · secret' : ''}</span></div>
       <p>${esc(e.text)}</p>
