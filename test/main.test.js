@@ -89,3 +89,29 @@ test('secrets go to a private folder, never the public feed, and replies come ba
   const pub2 = JSON.parse(readFileSync(join(dir, 'files/shared/relationships/kin1.json'), 'utf8'));
   assert.equal(pub2.storylines[0].stage, 'found out');
 });
+
+test('hidden people: Look tells her and uncovers the person; nothing happens with the private-details box off', async () => {
+  const H = await import('../screen/lib/hiddenpeople.js');
+  const put = (dir, extras) => {
+    writeFileSync(join(dir, 'files/people-sync.json'), JSON.stringify({ sync: 'on', kins: {}, extras }));
+    writeFileSync(join(dir, 'files/hidden-people.json'), JSON.stringify({ kins: { kin1: { people: [{ id: H.hiddenId('Dev'), name: 'Dev', rel: 'Colleague', feel: 'Crush', revealed: '', caught: false }] } } }));
+  };
+  const off = setup({ level: 'off' });
+  put(off, false);
+  const c0 = run(off, { trigger: 'action', action: 'reveal_hidden', input: { kin: 'kin1', id: H.hiddenId('Dev'), mode: 'look' } });
+  assert.ok(!c0.some((c) => c[0] === 'tell'));
+  const on = setup({ level: 'off' });
+  put(on, true);
+  const c1 = run(on, { trigger: 'action', action: 'reveal_hidden', input: { kin: 'kin1', id: H.hiddenId('Dev'), mode: 'look' } });
+  assert.ok(c1.some((c) => c[0] === 'tell' && /Dev/.test(c[1])));
+  const saved = JSON.parse(readFileSync(join(on, 'files/hidden-people.json'), 'utf8'));
+  assert.equal(saved.kins.kin1.people[0].revealed, 'look');
+  const c2 = run(on, { trigger: 'action', action: 'reveal_hidden', input: { kin: 'kin1', id: H.hiddenId('Dev'), mode: 'look' } });
+  assert.equal(c2.filter((c) => c[0] === 'tell').length, 1); // already uncovered: she is not told twice
+});
+
+test('a hidden person inside a covered hidden storyline gets no card of their own', async () => {
+  const H = await import('../screen/lib/hiddenpeople.js');
+  const st = { people: [{ id: 'h-1', name: 'Dev Patel', revealed: '' }, { id: 'h-2', name: 'Sam', revealed: '' }] };
+  assert.deepEqual(H.cardsToShow(st, ['dev']).map((p) => p.name), ['Sam']);
+});

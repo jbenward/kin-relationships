@@ -28,6 +28,7 @@ import { readAliasFile, aliasesForKin, activeAliasFor } from './screen/lib/alias
 import { publish, publishSecrets, publishClues, readReplies, readAffairs } from './src/feed.js';
 import { syncPut, syncList, loadKey, setSyncLogger } from './src/sync.js';
 import { KIND, buildPayload, buildInbox } from './src/hub.js';
+import { syncHidden, revealHidden } from './src/hidden.js';
 import { normalizeSharing as normalizePeopleSharing } from './screen/lib/sharing.js';
 
 import { addLine, LOG_FILE } from './screen/lib/synclog.js';
@@ -152,6 +153,7 @@ function syncPeople() {
       for (const kin of kins) syncPut('relationships', kin.id, 'rel-private', kin.id.replace(/[^A-Za-z0-9_-]/g, '_'), { v: 1, kinId: kin.id, updatedAt: new Date().toISOString(), items: [] });
       k.writeJson('sync/rel-private-live.json', { live: false });
     }
+    try { syncHidden(kins, sharing.extras); } catch { /* the rest of the sync goes on */ }
     syncPut('relationships', first, KIND, 'relationships', buildPayload({ app: 'relationships', aliases: k.readJson(ALIASES_FILE, null), circles, sharing }));
     const items = syncList('relationships', first, KIND);
     k.writeJson('sync/inbox.json', buildInbox({ app: 'relationships', items, sharing }));
@@ -160,6 +162,13 @@ function syncPeople() {
   } catch (e) {
     return `Sync did not work: ${String(e.message || e).slice(0, 120)}`;
   }
+}
+
+function onRevealHidden(msg) {
+  const kinId = kinIdFrom(msg);
+  if (!kinId || !msg.input?.id) return k.end('No person given.', { failed: true });
+  if (!extrasOn()) return k.end('Hidden people are off: tick "Also sync private story details" in Settings.', { failed: true });
+  k.end(revealHidden(kinId, String(msg.input.id), msg.input.mode === 'look' ? 'look' : 'snoop'));
 }
 
 function onSyncNow() {
@@ -266,6 +275,7 @@ export function main(raw) {
     if (msg.trigger === 'action') {
       switch (msg.action) {
         case 'sync_now': return onSyncNow();
+        case 'reveal_hidden': return onRevealHidden(msg);
         case 'run_now': return onRunNow(msg);
         case 'approve': return onApprove(msg);
         case 'decline': return onDecline(msg);

@@ -133,6 +133,22 @@
       "by": [
         "user"
       ]
+    },
+    {
+      "name": "reveal_hidden",
+      "description": "Look at or snoop on a person your Kin keeps private (from Intimacy Tracker). A look is open; a snoop may be noticed. Tells her when she should know.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "kin": {"type": "string"},
+          "id": {"type": "string"},
+          "mode": {"type": "string"}
+        },
+        "required": ["kin", "id", "mode"]
+      },
+      "by": [
+        "user"
+      ]
     }
   ],
   "grants": [
