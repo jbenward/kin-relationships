@@ -273,6 +273,7 @@ function viewPeople() {
       <select data-f="feeling">${E.FEELINGS.map((r) => `<option ${r === p.feeling ? 'selected' : ''}>${r}</option>`).join('')}</select></div>
       <input type="text" data-f="note" maxlength="300" placeholder="Note, e.g. Calls every Sunday" value="${esc(p.note)}" style="width:100%;margin-top:6px">
       <textarea data-f="description" maxlength="400" placeholder="Describe them (personality, looks, style). Kept for later, when they could become a Kin of their own.">${esc(p.description)}</textarea>
+      ${p.kinRel || p.kinFeel ? `<div class="small muted">To ${esc(kinName())} (from Intimacy Tracker): ${esc([p.kinRel, p.kinFeel].filter(Boolean).join(' · '))}</div>` : ''}
       <div class="small muted">Played by: ${p.driver === 'kin' ? 'their own Kin' : `${esc(kinName())}, as an NPC`}</div></div>`).join('');
   return `${viewBringIn()}<div class="card"><h2>People in ${esc(kinName())}'s life</h2>
     <p class="muted small">Family, friends, in-laws. How they feel about you shapes what she is told.</p>${rows || '<p class="muted">No one yet.</p>'}
