@@ -1,6 +1,12 @@
 # Changelog
 
 
+
+## 0.7.3
+
+- Each person's card shows a line "To <Kin> (from Intimacy Tracker): Parent · Wary" (read only; it does not change the relation or feeling you set here).
+- A label (relation, and feeling when shared) arriving on a person you already have is taken; nothing else about them changes.
+
 ## 0.7.2
 
 - People can carry two short labels, sent as plain text by Intimacy Tracker: who they are to the Kin (relation) and, only when its private-details box is ticked, how she feels. This app keeps them with the person when syncing and pasting so they are not lost; it does not show them yet.

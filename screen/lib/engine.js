@@ -82,6 +82,8 @@ export function normalizePerson(p) {
     driver: p.driver === 'kin' ? 'kin' : 'npc',
     kinId: p.kinId || null,
     description: String(p.description || '').slice(0, 400), // personality, looks, style, for a later spin-off
+    kinRel: String(p.kinRel || '').slice(0, 40), // who they are to the Kin and how she feels, as Intimacy Tracker labels them (shown only)
+    kinFeel: String(p.kinFeel || '').slice(0, 40),
   };
 }
 
@@ -376,13 +378,16 @@ export function importPeople(cfg, incoming, aliases = []) {
     const desc = [p.blurb, p.canon].map((x) => String(x || '').trim()).filter(Boolean).join(' ').slice(0, 400);
     const cur = cfg.people.find((x) => low(x.name) === low(name));
     if (!cur) {
-      cfg.people.push(normalizePerson({ name, relation: mapRelation(rel), note: rel, description: desc }));
+      cfg.people.push(normalizePerson({ name, relation: mapRelation(rel), note: rel, description: desc, kinRel: p.rel, kinFeel: p.feel }));
       out.added += 1;
     } else {
       let changed = false;
       if (!cur.note && rel) { cur.note = rel.slice(0, 300); changed = true; }
       if (!cur.description && desc) { cur.description = desc; changed = true; }
       if (cur.relation === 'other' && mapRelation(rel) !== 'other') { cur.relation = mapRelation(rel); changed = true; }
+      const kr = String(p.rel || '').slice(0, 40), kf = String(p.feel || '').slice(0, 40);
+      if (kr && cur.kinRel !== kr) { cur.kinRel = kr; changed = true; }
+      if (kf && cur.kinFeel !== kf) { cur.kinFeel = kf; changed = true; }
       if (changed) out.updated += 1;
     }
   }
