@@ -107,7 +107,7 @@ async function writeFile(path, value, { quiet = false } = {}) {
 async function saveSharing(feed) { app.sharing = E.normalizeSharing({ feed }); await writeFile('sharing.json', app.sharing); }
 
 function runAction(name, input) {
-  return send({ kin: 'action', name, input }, 120000);
+  return send({ kin: 'action', name, input }, 1230000);
 }
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -309,8 +309,14 @@ function render() {
   if (app.tab === 'settings') drawSync();
 }
 
-// People and characters shared with your other apps through the sync server (never storylines or secrets).
+// People and characters shared with your other apps through the sync server (hidden storylines only if you tick the private-details box).
 const panel = SP.makePanel({
+  extras: {
+    label: 'Also sync private story details',
+    what: 'Sends your Kins\' hidden storylines (affairs and other secrets: title, who is in them and a short summary) to Secrets, Secrets through the sync server, and takes back what you do with them there.',
+    benefit: 'Hidden storylines can surface as secrets in Secrets, Secrets, and what you decide there comes back here.',
+    risk: 'These details pass through the maker\'s server. They are scrambled with your key, but anyone who has your key could read them. Dates of encounters and log entries are never sent. Off, they stay on your device.',
+  },
   onChange: (on) => { if (!!on !== !!app.syncOn) { app.syncOn = !!on; if (app.tab === 'people') render(); } },
   onKey: async (key) => { if (key && app.sharing.feed === 'folder') await saveSharing('sync'); if (!key && app.sharing.feed === 'sync') await saveSharing('folder'); },
   read: (p, f) => readFile(p, f), write: (p, v) => writeFile(p, v), toast: (m) => toast(m),

@@ -1,7 +1,7 @@
 {
   "kin": 1,
   "name": "Relationships",
-  "purpose": "Lets your Kin have a life between chats, at a level you choose, with a timeline and her people. Off by default; you approve what happens. Optional sync via kin-sync.kinapps-sync.workers.dev.",
+  "purpose": "Lets your Kin have a life between chats, with a timeline and her people. Off by default; you approve it. Optional sync via kin-sync.kinapps-sync.workers.dev (secrets only if ticked).",
   "triggers": [
     {
       "on": "schedule",
@@ -11,7 +11,7 @@
   ],
   "run": {
     "entry": "node main.js",
-    "timeout": "2m"
+    "timeout": "20m"
   },
   "screens": [
     {

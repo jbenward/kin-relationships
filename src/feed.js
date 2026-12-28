@@ -44,7 +44,7 @@ export function publish(mode, kinId, snapshot) {
 export const PRIVATE_DIR = 'shared/relationships-private';
 const safe = (id) => String(id).replace(/[^A-Za-z0-9_-]/g, '_');
 
-export function publishSecrets(mode, kinId, data) {
+export function publishSecrets(mode, kinId, data, extras = false) {
   if (mode === 'off') return false;
   let ok = false;
   try {
@@ -52,18 +52,19 @@ export function publishSecrets(mode, kinId, data) {
     ok = true;
   } catch { /* a Library copy has no shared folder */ }
   // Through the sync server: only Secrets, Secrets reads this kind. Intimacy Tracker never does.
-  if (mode === 'sync' && syncPut('relationships', kinId, 'rel-private', safe(kinId), data)) ok = true;
+  // Only if the person ticked "Also sync private story details": hidden storylines are the most private thing here.
+  if (mode === 'sync' && extras && syncPut('relationships', kinId, 'rel-private', safe(kinId), data)) { ok = true; try { k.writeJson('sync/rel-private-live.json', { live: true }); } catch { /* fine */ } }
   return ok;
 }
 
-export function readReplies(mode, kinId) {
+export function readReplies(mode, kinId, extras = false) {
   if (mode === 'off') return [];
   let out = [];
   try {
     const r = k.readJson(`${PRIVATE_DIR}/${safe(kinId)}.reply.json`, null);
     if (Array.isArray(r?.actions)) out = r.actions;
   } catch { /* none */ }
-  if (mode === 'sync') {
+  if (mode === 'sync' && extras) {
     const it = syncList('relationships', kinId, 'rel-reply').find((x) => x.id === safe(kinId));
     if (Array.isArray(it?.value?.actions)) out = [...out, ...it.value.actions];
   }

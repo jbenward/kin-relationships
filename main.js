@@ -30,6 +30,7 @@ import { normalizeSharing as normalizePeopleSharing } from './screen/lib/sharing
 
 const ALIASES_FILE = 'aliases.json';
 export const SHARING_FILE = 'sharing.json';
+const extrasOn = () => normalizePeopleSharing(k.readJson('people-sync.json', null)).extras === true;
 const feedFor = (cfg) => effectiveFeed(cfg.settings.feed, normalizeSharing(k.readJson(SHARING_FILE, null)));
 // The alias picked under "My alias" comes first and is marked, so the Kin knows who she is talking to right now.
 const loadAliases = () => {
@@ -55,7 +56,7 @@ function load(kinId) {
 function save(kinId, ctx) {
   k.writeJson(ctx.p.state, ctx.st);
   publish(feedFor(ctx.cfg), kinId, buildSnapshot(kinId, ctx.cfg, ctx.st));
-  publishSecrets(feedFor(ctx.cfg), kinId, buildSecretsExport(kinId, ctx.cfg, ctx.st));
+  publishSecrets(feedFor(ctx.cfg), kinId, buildSecretsExport(kinId, ctx.cfg, ctx.st), extrasOn());
 }
 
 /** Re-send the rolling note (or take it back when nothing is live or the app is off/paused). */
@@ -77,9 +78,11 @@ export function checkKin(kinId, { force = false } = {}) {
   const { cfg, st } = ctx;
   lapse(st);
   // What the user did in Secrets, Secrets (looked, she confessed, taken back) comes first.
-  const rep = applyReplies(st, readReplies(feedFor(cfg), kinId));
+  const rep = applyReplies(st, readReplies(feedFor(cfg), kinId, extrasOn()));
   for (const e of rep.vetoed) k.tell(kinId, buildVetoNote(e), { key: VETO_KEY, ttlHours: 72 });
-  const away = hoursSinceChat(k.chat(kinId, 3));
+  // Reading the chat is slow; skip it when the app is off or paused for this Kin (the answer is the same).
+  const idle = cfg.settings.level === 'off' || cfg.settings.paused;
+  const away = idle && !force ? null : hoursSinceChat(k.chat(kinId, 3));
   const due = force && cfg.settings.level !== 'off' && !cfg.settings.paused ? 'ok' : dueCheck(cfg, st, away);
   st.lastRunAt = new Date().toISOString();
   if (due !== 'ok') {
@@ -133,6 +136,11 @@ function syncPeople() {
       const cfg = load(kin.id).cfg;
       circles[kin.id] = { kinName: kin.name, people: cfg.people.map((p) => ({ name: p.name, relation: p.note || p.relation, blurb: p.description })) };
     }
+    if (!sharing.extras && k.readJson('sync/rel-private-live.json', null)?.live) {
+      // The box was unticked: overwrite the hidden-storyline items already on the server with empty ones.
+      for (const kin of kins) syncPut('relationships', kin.id, 'rel-private', kin.id.replace(/[^A-Za-z0-9_-]/g, '_'), { v: 1, kinId: kin.id, updatedAt: new Date().toISOString(), items: [] });
+      k.writeJson('sync/rel-private-live.json', { live: false });
+    }
     syncPut('relationships', first, KIND, 'relationships', buildPayload({ app: 'relationships', aliases: k.readJson(ALIASES_FILE, null), circles, sharing }));
     const items = syncList('relationships', first, KIND);
     k.writeJson('sync/inbox.json', buildInbox({ app: 'relationships', items, sharing }));
@@ -147,9 +155,20 @@ function onSyncNow() {
   k.end(syncPeople());
 }
 
+const RUN_BUDGET_MS = 16 * 60 * 1000; // kin.json allows 20 minutes
 function onSchedule() {
+  const started = Date.now();
   syncPeople();
-  const { kins, notes } = eachKin((id) => checkKin(id));
+  // Many Kins (Ben has ~30) can take longer than one run may last. Go through them oldest-checked first and stop with
+  // a safety margin before the 20 minute limit; the Kins left over are the oldest-checked at the next run.
+  const kins = k.listKins().map((x) => ({ id: x.id, last: Date.parse(load(x.id).st.lastRunAt || '') || 0 })).sort((a, b) => a.last - b.last);
+  const notes = [];
+  let left = 0;
+  for (const x of kins) {
+    if (Date.now() - started > RUN_BUDGET_MS) { left += 1; continue; }
+    notes.push(checkKin(x.id));
+  }
+  if (left) notes.push(`${left} Kin${left === 1 ? '' : 's'} left for the next run`);
   k.end(kins.length ? notes.join('; ') : 'No Kins attached yet.');
 }
 

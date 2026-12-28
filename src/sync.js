@@ -1,4 +1,4 @@
-// Sync with the kin-sync server (https://github.com/jbenward/kin-sync). Everything is encrypted here before it
+// Sync with the kin-sync server. Everything is encrypted here before it
 // leaves: the server only ever sees a lookup token and ciphertext, never the sync key or what is inside.
 // The run code is synchronous, so the network part runs in a short child process (sync-child.mjs).
 import { execFileSync } from 'node:child_process';
