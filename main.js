@@ -12,18 +12,20 @@ import {
   parseDevelopment,
   validateDevelopment,
   applyDevelopment,
+  applyAffairs,
   vetoEntry,
   buildLifeNote,
   buildVetoNote,
   buildSnapshot,
   buildSecretsExport,
+  buildClueSeeds,
   applyReplies,
   parseBond,
   newId,
 } from './screen/lib/engine.js';
 import * as k from './src/kin.js';
 import { readAliasFile, aliasesForKin, activeAliasFor } from './screen/lib/aliases.js';
-import { publish, publishSecrets, readReplies } from './src/feed.js';
+import { publish, publishSecrets, publishClues, readReplies, readAffairs } from './src/feed.js';
 import { syncPut, syncList, loadKey, setSyncLogger } from './src/sync.js';
 import { KIND, buildPayload, buildInbox } from './src/hub.js';
 import { normalizeSharing as normalizePeopleSharing } from './screen/lib/sharing.js';
@@ -63,6 +65,7 @@ function save(kinId, ctx) {
   k.writeJson(ctx.p.state, ctx.st);
   publish(feedFor(ctx.cfg), kinId, buildSnapshot(kinId, ctx.cfg, ctx.st));
   publishSecrets(feedFor(ctx.cfg), kinId, buildSecretsExport(kinId, ctx.cfg, ctx.st), extrasOn());
+  publishClues(feedFor(ctx.cfg), kinId, buildClueSeeds(kinId, ctx.st), extrasOn());
 }
 
 /** Re-send the rolling note (or take it back when nothing is live or the app is off/paused). */
@@ -86,6 +89,8 @@ export function checkKin(kinId, { force = false } = {}) {
   // What the user did in Secrets, Secrets (looked, she confessed, taken back) comes first.
   const rep = applyReplies(st, readReplies(feedFor(cfg), kinId, extrasOn()));
   for (const e of rep.vetoed) k.tell(kinId, buildVetoNote(e), { key: VETO_KEY, ttlHours: 72 });
+  // Affairs Intimacy Tracker saw in its log (only if you opted in over there).
+  applyAffairs(st, readAffairs(feedFor(cfg), kinId, extrasOn()));
   // Reading the chat is slow; skip it when the app is off or paused for this Kin (the answer is the same).
   const idle = cfg.settings.level === 'off' || cfg.settings.paused;
   const away = idle && !force ? null : hoursSinceChat(k.chat(kinId, 3));

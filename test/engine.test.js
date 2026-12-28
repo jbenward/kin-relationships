@@ -206,3 +206,89 @@ test('sharing: a Kin follows the global setting unless it has its own, and old c
   assert.equal(normalizeConfig(null).settings.feed, 'global');
   assert.equal(normalizeConfig({ settings: { feed: 'off', feedV: 2 } }).settings.feed, 'off');
 });
+
+// ---------- Affairs that end, come out, or stay secret ----------
+const DAYS = (n) => n * E.DAY_MS;
+function affair(startMs) {
+  const st = E.defaultState();
+  const cfg = cfgAt('full'); cfg.bond.stage = 'serious';
+  E.applyDevelopment(st, { kind: 'new', title: 'Dev from work', category: 'infidelity', mood: 'conflicted', people: ['Dev'], secret: true, text: 'Started meeting Dev.' }, startMs);
+  return { st, cfg };
+}
+
+test('an affair that ends unnoticed is kept, with its length, and stays secret', () => {
+  const t0 = Date.parse('2026-06-01T00:00:00Z');
+  const { st, cfg } = affair(t0);
+  const t = st.threads[0];
+  E.applyDevelopment(st, { kind: 'end', threadId: t.id, category: 'infidelity', mood: 'guilty', people: [], secret: false, text: 'She ended it.' }, t0 + DAYS(92));
+  assert.equal(t.status, 'closed');
+  assert.equal(t.secret, true);
+  assert.equal(E.lengthText(t, t0 + DAYS(400)), '3 months');
+  assert.equal(E.outcomeText(t), 'ended after 3 months, never found out');
+  assert.equal(E.pastThreads(st, t0 + DAYS(120)).length, 1);
+  // Secrets, Secrets gets it as a past secret, the public feed does not.
+  const items = E.buildSecretsExport('k', cfg, st, t0 + DAYS(120)).items;
+  assert.equal(items.length, 1);
+  assert.equal(items[0].outcome, 'ended after 3 months, never found out');
+  assert.ok(items[0].ended);
+  assert.equal(E.buildSnapshot('k', cfg, st, t0 + DAYS(120)).storylines.length, 0);
+  // She is told, so she can think back on it.
+  assert.match(E.buildLifeNote(cfg, st), /never told them/);
+  // Taking the ending back reopens it.
+  E.vetoEntry(st, st.timeline.at(-1).id);
+  assert.equal(t.status, 'active');
+  assert.equal(t.endedAt, undefined);
+});
+
+test('an affair found out moves to the feed with its length and relief in her note', () => {
+  const t0 = Date.now() - DAYS(100);
+  const { st, cfg } = affair(t0);
+  const t = st.threads[0];
+  t.stage = 3; // hiding it
+  E.applyDevelopment(st, { kind: 'advance', threadId: t.id, category: 'infidelity', mood: 'relieved', people: [], secret: false, text: 'It came out.' }, t0 + DAYS(90));
+  assert.equal(t.secret, false);
+  assert.equal(t.outcome, 'found out');
+  const s = E.buildSnapshot('k', cfg, st).storylines;
+  assert.equal(s.length, 1);
+  assert.equal(s[0].outcome, 'found out');
+  assert.ok(s[0].startedAt && s[0].foundOutAt);
+  assert.match(E.buildLifeNote(cfg, st), /relief/);
+});
+
+test('a hidden storyline reaches the feed once you have looked at it', () => {
+  const { st, cfg } = affair(Date.now());
+  assert.equal(E.buildSnapshot('k', cfg, st).storylines.length, 0);
+  st.threads[0].revealed = true;
+  assert.equal(E.buildSnapshot('k', cfg, st).storylines.length, 1);
+});
+
+test('affairs seen in Intimacy Tracker become hidden storylines once, and an ended one closes', () => {
+  const st = E.defaultState();
+  const now = Date.parse('2026-12-27T00:00:00Z');
+  assert.equal(E.applyAffairs(st, { affairs: [{ who: 'Dev', started: '2026-09', ongoing: true }, { who: 'Rex', started: '2026-02', ended: '2026-04' }, { who: '', started: '2026-01' }, { who: 'Bad', started: 'soon' }] }, now), true);
+  assert.equal(st.threads.length, 2);
+  const dev = st.threads.find((t) => t.people[0] === 'Dev');
+  const rex = st.threads.find((t) => t.people[0] === 'Rex');
+  assert.equal(dev.secret, true); assert.equal(dev.status, 'active');
+  assert.equal(rex.status, 'closed'); assert.equal(E.outcomeText(rex), 'ended after 2 months, never found out');
+  // No doubling, even when she already has one with that person.
+  assert.equal(E.applyAffairs(st, { affairs: [{ who: 'dev', started: '2026-09', ongoing: true }] }, now), false);
+  assert.equal(st.threads.length, 2);
+  // Later the log says it is over: it closes.
+  assert.equal(E.applyAffairs(st, { affairs: [{ who: 'Dev', started: '2026-09', ended: '2026-12' }] }, now), true);
+  assert.equal(dev.status, 'closed');
+  // Taking it back means it does not return.
+  E.vetoEntry(st, st.timeline.find((e) => e.threadId === rex.id).id);
+  assert.equal(E.applyAffairs(st, { affairs: [{ who: 'Rex', started: '2026-02', ended: '2026-04' }] }, now), false);
+  assert.equal(st.threads.some((t) => t.people[0] === 'Rex'), false);
+});
+
+test('clue seeds are one short phrase per hidden storyline', () => {
+  const t0 = Date.parse('2026-06-01T00:00:00Z');
+  const { st } = affair(t0);
+  const seeds = E.buildClueSeeds('k', st, t0 + DAYS(92)).seeds;
+  assert.equal(seeds.length, 1);
+  assert.equal(seeds[0].gist, 'an affair with Dev (going on for 3 months)');
+  st.threads[0].secret = false;
+  assert.equal(E.buildClueSeeds('k', st, t0).seeds.length, 0);
+});

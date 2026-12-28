@@ -2,6 +2,21 @@
 
 
 
+## 0.8.2
+
+- In Surprise me mode, hidden storylines (open, ended or in the Timeline) now show as "Something she's keeping" in this app until you have looked at them in Secrets, Secrets. Ask me first still shows them, since you approved them.
+- Writes one short phrase per hidden storyline (for example "an affair with Dev (going on for 3 months)") to the shared folder for Random Events' optional clue suggestions. Over the sync server it is sent only with "Also sync private story details" ticked.
+
+## 0.8.1
+
+- Takes in the short affair summary Intimacy Tracker can send (only if its own box is ticked): who, the month it started, and the month it ended or that it is ongoing. It becomes a hidden storyline, never doubles one that already has that person, closes when the log says it is over, and does not come back once you take it back. Over the sync server it is read only with "Also sync private story details" ticked here too.
+
+## 0.8.0
+
+- A storyline that ends is kept with its start and end, and shows how long it lasted. A secret that ended without being found out stays secret, shows under "Behind her" on the Now tab, and goes to Secrets, Secrets as a past secret.
+- She is told about past affairs (guilt if never told, relief if it came out), and the question asks for a feeling when a storyline ends or comes out. New mood: relieved.
+- The shared feed carries start, end, found-out time and outcome for each storyline. A hidden storyline appears there once it is found out, confessed or looked at in Secrets, Secrets. Nothing else about secrets changes.
+
 ## 0.7.3
 
 - Each person's card shows a line "To <Kin> (from Intimacy Tracker): Parent · Wary" (read only; it does not change the relation or feeling you set here).

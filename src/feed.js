@@ -79,3 +79,36 @@ export function readReplies(mode, kinId, extras = false) {
   }
   return out;
 }
+
+// What Intimacy Tracker saw in its log, if the person opted in over there: who, month started, month ended or ongoing.
+// Own account: shared folder. Any account: the sync server, only with "Also sync private story details" ticked here too.
+export const AFFAIRS_DIR = 'shared/intimacy-affairs';
+let affairMemo = null;
+const allAffairs = (kinId) => {
+  if (affairMemo && Date.now() - affairMemo.at < 60000) return affairMemo.items;
+  const items = syncList('relationships', kinId, 'it-affairs');
+  affairMemo = { at: Date.now(), items };
+  return items;
+};
+export function readAffairs(mode, kinId, extras = false) {
+  if (mode === 'off') return null;
+  let best = null;
+  try { const r = k.readJson(`${AFFAIRS_DIR}/${safe(kinId)}.json`, null); if (Array.isArray(r?.affairs)) best = r; } catch { /* none */ }
+  if (mode === 'sync' && extras) {
+    const it = allAffairs(kinId).find((x) => x.id === safe(kinId));
+    const v = it?.value;
+    if (Array.isArray(v?.affairs) && (!best || String(v.updatedAt) > String(best.updatedAt))) best = v;
+  }
+  return best;
+}
+
+// A short phrase per hidden storyline for Random Events' optional clue suggestions. Same rule as the private hand-off:
+// the sync server only gets it with "Also sync private story details" ticked.
+export const CLUES_DIR = 'shared/clue-seeds';
+export function publishClues(mode, kinId, data, extras = false) {
+  if (mode === 'off') return false;
+  let ok = false;
+  try { k.writeJson(`${CLUES_DIR}/${safe(kinId)}.json`, data); ok = true; } catch { /* a Library copy has no shared folder */ }
+  if (mode === 'sync' && extras && syncPut('relationships', kinId, 'clue-seeds', safe(kinId), data)) ok = true;
+  return ok;
+}
