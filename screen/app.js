@@ -322,11 +322,12 @@ function render() {
 
 // People and characters shared with your other apps through the sync server (hidden storylines only if you tick the private-details box).
 const panel = SP.makePanel({
+  syncWhat: 'your characters (aliases), which of your Kins know each one, the people in your Kins\' lives, and who each person is to her (one label like Parent or Colleague)',
   extras: {
     label: 'Also sync private story details',
     what: 'Sends your Kins\' hidden storylines (affairs and other secrets: title, who is in them and a short summary) to Secrets, Secrets through the sync server, and takes back what you do with them there.',
     benefit: 'Hidden storylines can surface as secrets in Secrets, Secrets, and what you decide there comes back here.',
-    risk: 'These details pass through the maker\'s server. They are scrambled with your key, but anyone who has your key could read them. Dates of encounters and log entries are never sent. Off, they stay on your device.',
+    risk: 'The one-word feelings Intimacy Tracker sends for your people (like Friend or Wary, never her sentences) pass through too. These details pass through the maker\'s server. They are scrambled with your key, but anyone who has your key could read them. Dates of encounters and log entries are never sent. Off, they stay on your device.',
   },
   onChange: (on) => { if (!!on !== !!app.syncOn) { app.syncOn = !!on; if (app.tab === 'people') render(); } },
   onKey: async (key) => { if (key && app.sharing.feed === 'folder') await saveSharing('sync'); if (!key && app.sharing.feed === 'sync') await saveSharing('folder'); },
