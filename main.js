@@ -155,9 +155,20 @@ function onSyncNow() {
   k.end(syncPeople());
 }
 
+const RUN_BUDGET_MS = 16 * 60 * 1000; // kin.json allows 20 minutes
 function onSchedule() {
+  const started = Date.now();
   syncPeople();
-  const { kins, notes } = eachKin((id) => checkKin(id));
+  // Many Kins (Ben has ~30) can take longer than one run may last. Go through them oldest-checked first and stop with
+  // a safety margin before the 20 minute limit; the Kins left over are the oldest-checked at the next run.
+  const kins = k.listKins().map((x) => ({ id: x.id, last: Date.parse(load(x.id).st.lastRunAt || '') || 0 })).sort((a, b) => a.last - b.last);
+  const notes = [];
+  let left = 0;
+  for (const x of kins) {
+    if (Date.now() - started > RUN_BUDGET_MS) { left += 1; continue; }
+    notes.push(checkKin(x.id));
+  }
+  if (left) notes.push(`${left} Kin${left === 1 ? '' : 's'} left for the next run`);
   k.end(kins.length ? notes.join('; ') : 'No Kins attached yet.');
 }
 
