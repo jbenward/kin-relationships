@@ -30,7 +30,7 @@ It reads when you last chatted, never what was said. When a level is on it asks 
 
 ## For developers
 
-- `kin.json` manifest, `main.js` run entry, `screen/` the panel, `screen/lib/engine.js` the logic shared by both, `src/feed.js` the one place that shares data with other apps (folder and the sync server), `src/sync.js` the encrypted client for https://github.com/jbenward/kin-sync.
+- `kin.json` manifest, `main.js` run entry, `screen/` the panel, `screen/lib/engine.js` the logic shared by both, `src/feed.js` the one place that shares data with other apps (folder and the sync server), `src/sync.js` the encrypted client for the sync server.
 - The screen owns `kins/<id>/config.json`; `main.js` owns `kins/<id>/state.json`. Neither writes the other's file.
 - `npm test` (Node 22). Preview the screen by serving `screen/` and opening `index.html`.
 - [dev/docs/HANDOFF.md](dev/docs/HANDOFF.md) has the design and what comes next.

@@ -107,7 +107,7 @@ async function writeFile(path, value, { quiet = false } = {}) {
 async function saveSharing(feed) { app.sharing = E.normalizeSharing({ feed }); await writeFile('sharing.json', app.sharing); }
 
 function runAction(name, input) {
-  return send({ kin: 'action', name, input }, 120000);
+  return send({ kin: 'action', name, input }, 1230000);
 }
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

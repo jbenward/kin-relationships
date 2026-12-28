@@ -80,7 +80,9 @@ export function checkKin(kinId, { force = false } = {}) {
   // What the user did in Secrets, Secrets (looked, she confessed, taken back) comes first.
   const rep = applyReplies(st, readReplies(feedFor(cfg), kinId, extrasOn()));
   for (const e of rep.vetoed) k.tell(kinId, buildVetoNote(e), { key: VETO_KEY, ttlHours: 72 });
-  const away = hoursSinceChat(k.chat(kinId, 3));
+  // Reading the chat is slow; skip it when the app is off or paused for this Kin (the answer is the same).
+  const idle = cfg.settings.level === 'off' || cfg.settings.paused;
+  const away = idle && !force ? null : hoursSinceChat(k.chat(kinId, 3));
   const due = force && cfg.settings.level !== 'off' && !cfg.settings.paused ? 'ok' : dueCheck(cfg, st, away);
   st.lastRunAt = new Date().toISOString();
   if (due !== 'ok') {
