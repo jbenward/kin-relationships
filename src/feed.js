@@ -101,3 +101,14 @@ export function readAffairs(mode, kinId, extras = false) {
   }
   return best;
 }
+
+// A short phrase per hidden storyline for Random Events' optional clue suggestions. Same rule as the private hand-off:
+// the sync server only gets it with "Also sync private story details" ticked.
+export const CLUES_DIR = 'shared/clue-seeds';
+export function publishClues(mode, kinId, data, extras = false) {
+  if (mode === 'off') return false;
+  let ok = false;
+  try { k.writeJson(`${CLUES_DIR}/${safe(kinId)}.json`, data); ok = true; } catch { /* a Library copy has no shared folder */ }
+  if (mode === 'sync' && extras && syncPut('relationships', kinId, 'clue-seeds', safe(kinId), data)) ok = true;
+  return ok;
+}

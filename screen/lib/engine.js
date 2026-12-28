@@ -353,6 +353,24 @@ export function applyAffairs(st, summary, now = Date.now()) {
   return changed;
 }
 
+// ---------- Clue seeds for Random Events (only with the private-details box ticked) ----------
+
+/** One short phrase per hidden storyline, so Random Events can suggest a small clue. No notes, no dates, no exact wording. */
+export function buildClueSeeds(kinId, st, now = Date.now()) {
+  const kinds = { infidelity: 'an affair', romance: 'a romance she is keeping quiet', life: 'something about her life she is keeping quiet', family: 'something about her family she is keeping quiet', social: 'a friendship she is keeping quiet' };
+  const items = st.threads.filter((t) => t.secret && (t.status === 'active' || (t.endedAt && now - Date.parse(t.endedAt) < 365 * DAY_MS))).slice(0, 5);
+  return {
+    v: 1,
+    kinId,
+    updatedAt: new Date(now).toISOString(),
+    seeds: items.map((t) => {
+      const who = t.people.length ? ` with ${t.people.slice(0, 2).join(' and ')}` : '';
+      const state = t.status === 'closed' ? `ended after ${lengthText(t, now)}, never found out` : t.category === 'infidelity' ? `going on for ${lengthText(t, now)}` : 'ongoing';
+      return { id: t.id, gist: `${kinds[t.category] || 'a secret'}${who} (${state})` };
+    }),
+  };
+}
+
 // ---------- Private hand-off to Secrets, Secrets (a separate file that Intimacy Tracker never reads) ----------
 
 /** Her own secrets, for the Secrets, Secrets app. Sealed (hidden until opened) when events arrive as surprises. */

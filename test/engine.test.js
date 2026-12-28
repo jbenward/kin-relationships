@@ -282,3 +282,13 @@ test('affairs seen in Intimacy Tracker become hidden storylines once, and an end
   assert.equal(E.applyAffairs(st, { affairs: [{ who: 'Rex', started: '2026-02', ended: '2026-04' }] }, now), false);
   assert.equal(st.threads.some((t) => t.people[0] === 'Rex'), false);
 });
+
+test('clue seeds are one short phrase per hidden storyline', () => {
+  const t0 = Date.parse('2026-06-01T00:00:00Z');
+  const { st } = affair(t0);
+  const seeds = E.buildClueSeeds('k', st, t0 + DAYS(92)).seeds;
+  assert.equal(seeds.length, 1);
+  assert.equal(seeds[0].gist, 'an affair with Dev (going on for 3 months)');
+  st.threads[0].secret = false;
+  assert.equal(E.buildClueSeeds('k', st, t0).seeds.length, 0);
+});

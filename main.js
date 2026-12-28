@@ -18,13 +18,14 @@ import {
   buildVetoNote,
   buildSnapshot,
   buildSecretsExport,
+  buildClueSeeds,
   applyReplies,
   parseBond,
   newId,
 } from './screen/lib/engine.js';
 import * as k from './src/kin.js';
 import { readAliasFile, aliasesForKin, activeAliasFor } from './screen/lib/aliases.js';
-import { publish, publishSecrets, readReplies, readAffairs } from './src/feed.js';
+import { publish, publishSecrets, publishClues, readReplies, readAffairs } from './src/feed.js';
 import { syncPut, syncList, loadKey, setSyncLogger } from './src/sync.js';
 import { KIND, buildPayload, buildInbox } from './src/hub.js';
 import { normalizeSharing as normalizePeopleSharing } from './screen/lib/sharing.js';
@@ -64,6 +65,7 @@ function save(kinId, ctx) {
   k.writeJson(ctx.p.state, ctx.st);
   publish(feedFor(ctx.cfg), kinId, buildSnapshot(kinId, ctx.cfg, ctx.st));
   publishSecrets(feedFor(ctx.cfg), kinId, buildSecretsExport(kinId, ctx.cfg, ctx.st), extrasOn());
+  publishClues(feedFor(ctx.cfg), kinId, buildClueSeeds(kinId, ctx.st), extrasOn());
 }
 
 /** Re-send the rolling note (or take it back when nothing is live or the app is off/paused). */

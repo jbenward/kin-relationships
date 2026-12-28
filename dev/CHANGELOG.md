@@ -2,6 +2,10 @@
 
 
 
+## 0.8.2
+
+- Writes one short phrase per hidden storyline (for example "an affair with Dev (going on for 3 months)") to the shared folder for Random Events' optional clue suggestions. Over the sync server it is sent only with "Also sync private story details" ticked.
+
 ## 0.8.1
 
 - Takes in the short affair summary Intimacy Tracker can send (only if its own box is ticked): who, the month it started, and the month it ended or that it is ongoing. It becomes a hidden storyline, never doubles one that already has that person, closes when the log says it is over, and does not come back once you take it back. Over the sync server it is read only with "Also sync private story details" ticked here too.
