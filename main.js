@@ -24,9 +24,13 @@ import {
 import * as k from './src/kin.js';
 import { readAliasFile, aliasesForKin, activeAliasFor } from './screen/lib/aliases.js';
 import { publish, publishSecrets, readReplies } from './src/feed.js';
-import { syncPut, syncList, loadKey } from './src/sync.js';
+import { syncPut, syncList, loadKey, setSyncLogger } from './src/sync.js';
 import { KIND, buildPayload, buildInbox } from './src/hub.js';
 import { normalizeSharing as normalizePeopleSharing } from './screen/lib/sharing.js';
+
+import { addLine, LOG_FILE } from './screen/lib/synclog.js';
+// Every call to the sync server leaves one line in sync/log.json (the screen shows it under Settings). Never more than 50 lines.
+setSyncLogger((text) => { try { k.writeJson(LOG_FILE, addLine(k.readJson(LOG_FILE, null), text)); } catch { /* the log is a courtesy */ } });
 
 const ALIASES_FILE = 'aliases.json';
 export const SHARING_FILE = 'sharing.json';
