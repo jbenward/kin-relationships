@@ -5,6 +5,7 @@ import * as AT from './lib/aliastab.js';
 import * as T from './lib/transfer.js';
 import * as SP from './lib/syncpanel.js';
 import * as C from './lib/chrome.js';
+import * as H from './lib/hiddenpeople.js';
 
 
 const inFrame = window.parent !== window;
@@ -150,7 +151,7 @@ function mock(msg) {
 }
 
 // ---------- State ----------
-const app = { myAlias: '', aliases: [], pasteBox: false, kins: [], kinId: null, cfg: E.normalizeConfig(null), st: E.normalizeState(null), tab: 'now', busy: false, loaded: false, sharing: E.defaultSharing() };
+const app = { myAlias: '', aliases: [], pasteBox: false, kins: [], kinId: null, cfg: E.normalizeConfig(null), st: E.normalizeState(null), tab: 'now', busy: false, loaded: false, sharing: E.defaultSharing(), hidden: null };
 const kinName = () => app.kins.find((k) => k.id === app.kinId)?.name || 'your Kin';
 
 async function loadKin(id) {
@@ -163,6 +164,7 @@ async function loadKin(id) {
     app.aliases = A.readAliasFile(await readFile('aliases.json', null));
     await loadMyAlias();
     app.sharing = E.normalizeSharing(await readFile('sharing.json', null));
+    app.hidden = ((await readFile(H.HIDDEN_FILE, null))?.kins || {})[id] || null;
     if (app.kinId !== id) return;
     app.cfg = E.normalizeConfig(cfg);
     app.st = E.normalizeState(st);
@@ -203,6 +205,21 @@ const coveredThread = (t) => !!t && t.secret === true && app.cfg.settings.approv
 const coveredEntry = (e) => e.secret === true && coveredThread(app.st.threads.find((t) => t.id === e.threadId) || { secret: true });
 const coverCard = '<div class="item"><b>🔒 Something she\'s keeping</b><div class="small muted">Look at it in Secrets, Secrets to uncover it.</div></div>';
 const moodChip = (m) => `<span class="chip mood-${esc(m)}">${esc(m)}</span>`;
+
+
+// People she keeps private (from Intimacy Tracker, only with "Also sync private story details"). A Look or Snoop here counts in every app.
+function hiddenCard() {
+  if (!app.hidden) return '';
+  const inStories = app.st.threads.filter((t) => t.secret === true && !t.revealed).flatMap((t) => t.people || []);
+  const rows = H.cardsToShow(app.hidden, inStories);
+  if (!rows.length) return '';
+  const row = (p) => p.revealed
+    ? `<div class="item">${esc(H.revealedLine(p))}</div>`
+    : `<div class="item"><b>🔒 ${esc(kinName())} has a secret</b><div class="small muted">Someone she keeps private.</div>
+      <div class="row" style="margin-top:6px"><button class="btn" data-hid="look" data-id="${esc(p.id)}">Look</button><button class="btn ghost" data-hid="snoop" data-id="${esc(p.id)}">Snoop</button></div>
+      <div class="small muted">Look is open: she knows you looked. Snoop is sneaky, and she might notice.</div></div>`;
+  return `<div class="card"><h2>Kept private</h2>${rows.map(row).join('')}</div>`;
+}
 
 function viewNow() {
   const s = app.cfg.settings;
@@ -281,7 +298,7 @@ function viewPeople() {
       <textarea data-f="description" maxlength="400" placeholder="Describe them (personality, looks, style). Kept for later, when they could become a Kin of their own.">${esc(p.description)}</textarea>
       ${p.kinRel || p.kinFeel ? `<div class="small muted">To ${esc(kinName())} (from Intimacy Tracker): ${esc([p.kinRel, p.kinFeel].filter(Boolean).join(' · '))}</div>` : ''}
       <div class="small muted">Played by: ${p.driver === 'kin' ? 'their own Kin' : `${esc(kinName())}, as an NPC`}</div></div>`).join('');
-  return `${viewBringIn()}<div class="card"><h2>People in ${esc(kinName())}'s life</h2>
+  return `${viewBringIn()}${hiddenCard()}<div class="card"><h2>People in ${esc(kinName())}'s life</h2>
     <p class="muted small">Family, friends, in-laws. How they feel about you shapes what she is told.</p>${rows || '<p class="muted">No one yet.</p>'}
     <div class="row"><input type="text" id="newName" class="grow" maxlength="60" placeholder="Add a person, e.g. Jodie"><button class="btn primary" data-add-person>Add</button></div></div>`;
 }
@@ -332,9 +349,9 @@ const panel = SP.makePanel({
   syncWhat: 'your characters (aliases), which of your Kins know each one, the people in your Kins\' lives, and who each person is to her (one label like Parent or Colleague)',
   extras: {
     label: 'Also sync private story details',
-    what: 'Sends your Kins\' hidden storylines (affairs and other secrets: title, who is in them and a short summary) to Secrets, Secrets through the sync server, and takes back what you do with them there.',
+    what: 'Sends your Kins\' hidden storylines (affairs and other secrets: title, who is in them and a short summary) to Secrets, Secrets through the sync server, and takes back what you do with them there. If you also tick the matching box in Intimacy Tracker, the people she keeps private come here too, still covered until you Look or Snoop.',
     benefit: 'Hidden storylines can surface as secrets in Secrets, Secrets, and what you decide there comes back here.',
-    risk: 'The one-word feelings Intimacy Tracker sends for your people (like Friend or Wary, never her sentences) pass through too. These details pass through the maker\'s server. They are scrambled with your key, but anyone who has your key could read them. Dates of encounters and log entries are never sent. Off, they stay on your device.',
+    risk: 'The one-word feelings Intimacy Tracker sends for your people (like Friend or Wary, never her sentences) pass through too. These details pass through the maker\'s server. They are scrambled with your key, but anyone who has your key could read them. Her private people are sent as names only, and only when the Intimacy Tracker box is ticked as well. Dates of encounters and log entries are never sent. Off, they stay on your device.',
   },
   onChange: (on) => { if (!!on !== !!app.syncOn) { app.syncOn = !!on; if (app.tab === 'people') render(); } },
   onKey: async (key) => { if (key && app.sharing.feed === 'folder') await saveSharing('sync'); if (!key && app.sharing.feed === 'sync') await saveSharing('folder'); },
@@ -473,6 +490,13 @@ view.addEventListener('click', async (e) => {
     const sug = app.st.bondSuggestion;
     app.cfg.bond = { stage: sug.stage, note: sug.note || app.cfg.bond.note };
     saveCfg();
+    return render();
+  }
+  if (t.hasAttribute('data-hid')) {
+    t.disabled = true;
+    const r = await runAction('reveal_hidden', { kin: app.kinId, id: t.dataset.id, mode: t.dataset.hid }).catch(() => null);
+    app.hidden = ((await readFile(H.HIDDEN_FILE, null))?.kins || {})[app.kinId] || null;
+    toast(r && !r.failed && r.ok !== false ? 'Done.' : 'That did not work. Is "Also sync private story details" ticked?');
     return render();
   }
   if (t.hasAttribute('data-add-person')) {
