@@ -227,10 +227,11 @@ function viewNow() {
     </div>
     <div class="card"><h2>Open storylines</h2>${threads.length ? threads.map((t) => {
       const stages = E.CATEGORIES[t.category].stages;
-      return `<div class="item"><b>${esc(t.title)}</b> <span class="muted small">${esc(t.category)}${t.secret ? ' · secret' : ''}</span>
+      return `<div class="item"><b>${esc(t.title)}</b> <span class="muted small">${esc(t.category)}${t.secret ? ' · secret' : ''}${E.outcomeText(t) ? ` · ${esc(E.outcomeText(t))}` : ''}</span>
         <div class="steps">${stages.map((n, i) => `<i class="${i < t.stage ? 'done' : i === t.stage ? 'cur' : ''}" title="${esc(n)}"></i>`).join('')}</div>
         <div class="small muted">${esc(E.stageName(t))}${t.people.length ? ` · ${esc(t.people.join(', '))}` : ''}</div></div>`;
-    }).join('') : '<p class="muted">Nothing open.</p>'}</div>`;
+    }).join('') : '<p class="muted">Nothing open.</p>'}</div>
+    ${(() => { const past = E.pastThreads(app.st); return past.length ? `<div class="card"><h2>Behind her</h2>${past.map((t) => `<div class="item"><b>${esc(t.title)}</b> <span class="muted small">${esc(t.category)}${t.secret ? ' · still secret' : ''}</span><div class="small muted">${esc(E.outcomeText(t))}${t.people.length ? ` · ${esc(t.people.join(', '))}` : ''}</div></div>`).join('')}<p class="small muted">These can still weigh on her: guilt if it stayed secret, some relief if it came out.</p></div>` : ''; })()}`;
 }
 
 function viewTimeline() {

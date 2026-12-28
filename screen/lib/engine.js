@@ -10,7 +10,7 @@ export const LEVEL_INFO = {
   social: 'Social: adds friends, new people, small crushes of other people.',
   full: 'Full: adds dating, breakups and infidelity, all driven by her personality.',
 };
-export const MOODS = ['happy', 'excited', 'content', 'anxious', 'sad', 'angry', 'guilty', 'conflicted'];
+export const MOODS = ['happy', 'excited', 'content', 'anxious', 'sad', 'angry', 'guilty', 'relieved', 'conflicted'];
 
 // Each category needs a level, and moves through stages one step at a time.
 export const CATEGORIES = {
@@ -102,6 +102,34 @@ export const allowedCategories = (level) => Object.keys(CATEGORIES).filter((c) =
 export const stageName = (thread) => CATEGORIES[thread.category]?.stages[thread.stage] || '';
 export const activeThreads = (st) => st.threads.filter((t) => t.status === 'active');
 
+/** How long a storyline lasted (or has lasted so far), in plain words: "3 months", "5 weeks", "9 days". */
+export function lengthText(t, now = Date.now()) {
+  const from = Date.parse(t.startedAt);
+  if (!Number.isFinite(from)) return '';
+  const to = Date.parse(t.endedAt || t.foundOutAt) || now;
+  const days = Math.max(1, Math.round((to - from) / DAY_MS));
+  if (days >= 60) return `${Math.round(days / 30)} months`;
+  if (days >= 14) return `${Math.round(days / 7)} weeks`;
+  return days === 1 ? '1 day' : `${days} days`;
+}
+
+/** Where a storyline stands as a short phrase: running, ended unnoticed, found out, came clean. */
+export function outcomeText(t, now = Date.now()) {
+  const len = lengthText(t, now);
+  if (t.status === 'closed' && t.secret) return `ended after ${len}, never found out`;
+  if (t.status === 'closed') return `ended after ${len}`;
+  if (t.outcome === 'confessed') return `came clean after ${len}`;
+  if (t.foundOutAt) return `found out after ${len}`;
+  return t.secret && t.category === 'infidelity' ? `going on for ${len}` : '';
+}
+
+/** Storylines that are over but still weigh on her: secrets that ended unnoticed, and affairs that came out lately. */
+export function pastThreads(st, now = Date.now()) {
+  return st.threads.filter((t) => t.category === 'infidelity' && (
+    (t.status === 'closed' && t.secret && now - Date.parse(t.endedAt || t.startedAt) < 365 * DAY_MS)
+    || (t.foundOutAt && now - Date.parse(t.foundOutAt) < 90 * DAY_MS)));
+}
+
 /** Hours since the last chat message, from kin chat lines ({ at }). Null when unknown. */
 export function hoursSinceChat(lines, now = Date.now()) {
   if (!Array.isArray(lines) || !lines.length) return null;
@@ -145,7 +173,7 @@ export function buildDevelopmentQuestion(cfg, st, aliases = []) {
     threads.length ? `Open storylines: ${threads.join('; ')}.` : 'Open storylines: none.',
     recent.length ? `Recent: ${recent.join(' / ')}.` : '',
     people.length ? `People in your life: ${people.join('; ')}.` : '',
-    'Rules: most of the time nothing important happens, so answer NOTHING often. Let your personality decide: a loyal, devoted you does not stray; a restless or neglected you might notice someone. Things build slowly: move an open storyline forward by one step at most, or start one new small thing. Infidelity only if you are already in a relationship and it has built up over steps. Keep it non-explicit.',
+    'Rules: most of the time nothing important happens, so answer NOTHING often. Let your personality decide: a loyal, devoted you does not stray; a restless or neglected you might notice someone. Things build slowly: move an open storyline forward by one step at most, or start one new small thing. Infidelity only if you are already in a relationship and it has built up over steps. Keep it non-explicit. When a storyline ends, or an affair comes out, let MOOD show how you really feel about it (guilty, relieved, sad, conflicted).',
     'Answer on ONE line, nothing else. Either NOTHING, or: KIND | STORYLINE | CATEGORY | MOOD | PEOPLE | SECRET | WHAT HAPPENED',
     `KIND is new, advance or end. STORYLINE is the id of an open storyline (advance/end) or a short title (new). CATEGORY is one of ${cats.join('/')}. MOOD is one of ${MOODS.join('/')}. PEOPLE are names separated by commas. SECRET is yes if you would hide it from them, else no. WHAT HAPPENED is one or two plain sentences, written as a fact about you.`,
   ].filter(Boolean).join('\n');
@@ -215,11 +243,11 @@ export function applyDevelopment(st, dev, now = Date.now()) {
     st.threads.push(thread);
   } else {
     thread = st.threads.find((t) => t.id === dev.threadId);
-    if (dev.kind === 'advance') { thread.stage += 1; thread.lastStageAt = at; } else thread.status = 'closed';
+    if (dev.kind === 'advance') { thread.stage += 1; thread.lastStageAt = at; } else { thread.status = 'closed'; thread.endedAt = at; thread.outcome = thread.secret || dev.secret ? 'ended' : 'closed'; }
     for (const p of dev.people) if (!thread.people.includes(p)) thread.people.push(p);
     if (dev.secret) thread.secret = true;
     // Once an affair is found out it is no longer a secret, so it may appear in the shared feed.
-    if (thread.category === 'infidelity' && stageName(thread) === 'found out') thread.secret = false;
+    if (thread.category === 'infidelity' && stageName(thread) === 'found out') { thread.secret = false; thread.foundOutAt = at; thread.outcome = 'found out'; }
   }
   const entry = { id: newId('e'), at, threadId: thread.id, kind: dev.kind, category: thread.category, stage: stageName(thread), mood: dev.mood, people: dev.people, secret: !!thread.secret, text: dev.text, status: 'live' };
   st.timeline.push(entry);
@@ -237,7 +265,8 @@ export function vetoEntry(st, entryId) {
   if (t) {
     if (e.kind === 'new') st.threads = st.threads.filter((x) => x.id !== t.id);
     else if (e.kind === 'advance') t.stage = Math.max(0, t.stage - 1);
-    else t.status = 'active';
+    else { t.status = 'active'; delete t.endedAt; delete t.outcome; }
+    if (e.kind === 'advance' && t.foundOutAt && stageName(t) !== 'found out') { delete t.foundOutAt; t.outcome = ''; if (t.category === 'infidelity') t.secret = true; }
   }
   return e;
 }
@@ -254,6 +283,10 @@ export function buildLifeNote(cfg, st, aliases = []) {
   for (const t of activeThreads(st)) {
     const last = [...st.timeline].reverse().find((e) => e.threadId === t.id && e.status === 'live');
     bits.push(`${t.title} (${stageName(t)}${t.secret ? ', you are keeping this to yourself' : ''}): ${last ? last.text : ''}`.trim());
+  }
+  for (const t of pastThreads(st).slice(-2)) {
+    const how = t.secret ? 'you never told them, and it still weighs on you at times' : t.outcome === 'confessed' ? 'you told them yourself; there is relief and some guilt' : 'it is out now; part of you feels relief, part guilt';
+    bits.push(`Past: ${t.title} ${outcomeText(t)} (${how}).`);
   }
   const ppl = cfg.people.slice(0, 4).map((p) => `${p.name} ${p.feeling.replace('you', 'them')}`);
   if (ppl.length) bits.push(`Others: ${ppl.join('; ')}.`);
@@ -274,7 +307,8 @@ export function buildSnapshot(kinId, cfg, st, now = Date.now()) {
     updatedAt: new Date(now).toISOString(),
     bond: cfg.bond.stage,
     people: cfg.people.map((p) => ({ name: p.name, relation: p.relation, feeling: p.feeling, driver: p.driver })),
-    storylines: st.threads.filter((t) => !t.secret).map((t) => ({ title: t.title, category: t.category, stage: stageName(t), status: t.status, people: t.people })),
+    // Hidden storylines stay out until they come out or you have looked at them in Secrets, Secrets.
+    storylines: st.threads.filter((t) => !t.secret || t.revealed).map((t) => ({ title: t.title, category: t.category, stage: stageName(t), status: t.status, people: t.people, startedAt: t.startedAt || '', endedAt: t.endedAt || '', foundOutAt: t.foundOutAt || '', outcome: t.outcome || '' })),
   };
 }
 
@@ -293,7 +327,7 @@ export function buildSecretsExport(kinId, cfg, st, now = Date.now()) {
     v: 1,
     kinId,
     updatedAt: new Date(now).toISOString(),
-    items: st.threads.filter((t) => t.secret && t.status === 'active').map((t) => {
+    items: st.threads.filter((t) => t.secret && (t.status === 'active' || (t.status === 'closed' && t.endedAt && now - Date.parse(t.endedAt) < 365 * DAY_MS))).map((t) => {
       const live = st.timeline.filter((e) => e.threadId === t.id && e.status === 'live');
       return {
         id: t.id,
@@ -303,6 +337,9 @@ export function buildSecretsExport(kinId, cfg, st, now = Date.now()) {
         people: t.people,
         text: live.map((e) => e.text).join(' ').slice(0, 900),
         since: t.startedAt,
+        ended: t.status === 'closed' ? t.endedAt || '' : '',
+        length: lengthText(t, now),
+        outcome: outcomeText(t, now),
         sealed: cfg.settings.approval === 'auto' && !t.revealed,
       };
     }),
@@ -326,7 +363,8 @@ export function applyReplies(st, actions, now = Date.now()) {
     else if (a.action === 'confessed') {
       t.secret = false;
       t.revealed = true;
-      if (t.category === 'infidelity') t.stage = CATEGORIES.infidelity.stages.length - 1;
+      if (t.category === 'infidelity') { t.stage = CATEGORIES.infidelity.stages.length - 1; t.foundOutAt = new Date(now).toISOString(); }
+      t.outcome = 'confessed';
       st.timeline.push({ id: newId('e'), at: new Date(now).toISOString(), threadId: t.id, kind: 'advance', category: t.category, stage: stageName(t), mood: 'conflicted', people: t.people, secret: false, text: `She came clean about "${t.title}".`, status: 'live' });
     } else if (a.action === 'taken_back') {
       for (const e of [...st.timeline].reverse().filter((x) => x.threadId === t.id && x.status === 'live')) {

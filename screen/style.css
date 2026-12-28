@@ -172,7 +172,7 @@ select:disabled { color: var(--off); border-style: dashed; }
 .item.struck p { text-decoration: line-through; color: var(--muted); }
 .chip { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 10px; background: var(--accent-soft); }
 .mood-angry, .mood-guilty, .mood-sad { background: #f6dcd0; color: #6b2f10; }
-.mood-happy, .mood-excited, .mood-content { background: #d9f0e1; color: #1d5a37; }
+.mood-happy, .mood-excited, .mood-content, .mood-relieved { background: #d9f0e1; color: #1d5a37; }
 .opt { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; }
 .steps { display: flex; gap: 4px; margin: 6px 0 2px; }
 .steps i { flex: 1; height: 6px; border-radius: 3px; background: var(--line); }

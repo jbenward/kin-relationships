@@ -2,6 +2,12 @@
 
 
 
+## 0.8.0
+
+- A storyline that ends is kept with its start and end, and shows how long it lasted. A secret that ended without being found out stays secret, shows under "Behind her" on the Now tab, and goes to Secrets, Secrets as a past secret.
+- She is told about past affairs (guilt if never told, relief if it came out), and the question asks for a feeling when a storyline ends or comes out. New mood: relieved.
+- The shared feed carries start, end, found-out time and outcome for each storyline. A hidden storyline appears there once it is found out, confessed or looked at in Secrets, Secrets. Nothing else about secrets changes.
+
 ## 0.7.3
 
 - Each person's card shows a line "To <Kin> (from Intimacy Tracker): Parent · Wary" (read only; it does not change the relation or feeling you set here).

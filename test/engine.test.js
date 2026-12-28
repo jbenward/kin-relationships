@@ -206,3 +206,58 @@ test('sharing: a Kin follows the global setting unless it has its own, and old c
   assert.equal(normalizeConfig(null).settings.feed, 'global');
   assert.equal(normalizeConfig({ settings: { feed: 'off', feedV: 2 } }).settings.feed, 'off');
 });
+
+// ---------- Affairs that end, come out, or stay secret ----------
+const DAYS = (n) => n * E.DAY_MS;
+function affair(startMs) {
+  const st = E.defaultState();
+  const cfg = cfgAt('full'); cfg.bond.stage = 'serious';
+  E.applyDevelopment(st, { kind: 'new', title: 'Dev from work', category: 'infidelity', mood: 'conflicted', people: ['Dev'], secret: true, text: 'Started meeting Dev.' }, startMs);
+  return { st, cfg };
+}
+
+test('an affair that ends unnoticed is kept, with its length, and stays secret', () => {
+  const t0 = Date.parse('2026-06-01T00:00:00Z');
+  const { st, cfg } = affair(t0);
+  const t = st.threads[0];
+  E.applyDevelopment(st, { kind: 'end', threadId: t.id, category: 'infidelity', mood: 'guilty', people: [], secret: false, text: 'She ended it.' }, t0 + DAYS(92));
+  assert.equal(t.status, 'closed');
+  assert.equal(t.secret, true);
+  assert.equal(E.lengthText(t, t0 + DAYS(400)), '3 months');
+  assert.equal(E.outcomeText(t), 'ended after 3 months, never found out');
+  assert.equal(E.pastThreads(st, t0 + DAYS(120)).length, 1);
+  // Secrets, Secrets gets it as a past secret, the public feed does not.
+  const items = E.buildSecretsExport('k', cfg, st, t0 + DAYS(120)).items;
+  assert.equal(items.length, 1);
+  assert.equal(items[0].outcome, 'ended after 3 months, never found out');
+  assert.ok(items[0].ended);
+  assert.equal(E.buildSnapshot('k', cfg, st, t0 + DAYS(120)).storylines.length, 0);
+  // She is told, so she can think back on it.
+  assert.match(E.buildLifeNote(cfg, st), /never told them/);
+  // Taking the ending back reopens it.
+  E.vetoEntry(st, st.timeline.at(-1).id);
+  assert.equal(t.status, 'active');
+  assert.equal(t.endedAt, undefined);
+});
+
+test('an affair found out moves to the feed with its length and relief in her note', () => {
+  const t0 = Date.now() - DAYS(100);
+  const { st, cfg } = affair(t0);
+  const t = st.threads[0];
+  t.stage = 3; // hiding it
+  E.applyDevelopment(st, { kind: 'advance', threadId: t.id, category: 'infidelity', mood: 'relieved', people: [], secret: false, text: 'It came out.' }, t0 + DAYS(90));
+  assert.equal(t.secret, false);
+  assert.equal(t.outcome, 'found out');
+  const s = E.buildSnapshot('k', cfg, st).storylines;
+  assert.equal(s.length, 1);
+  assert.equal(s[0].outcome, 'found out');
+  assert.ok(s[0].startedAt && s[0].foundOutAt);
+  assert.match(E.buildLifeNote(cfg, st), /relief/);
+});
+
+test('a hidden storyline reaches the feed once you have looked at it', () => {
+  const { st, cfg } = affair(Date.now());
+  assert.equal(E.buildSnapshot('k', cfg, st).storylines.length, 0);
+  st.threads[0].revealed = true;
+  assert.equal(E.buildSnapshot('k', cfg, st).storylines.length, 1);
+});
