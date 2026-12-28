@@ -1,6 +1,7 @@
 // Relationships screen. Talks to the platform with postMessage, like the other Kin apps.
 import * as E from './lib/engine.js';
 import * as A from './lib/aliases.js';
+import * as AT from './lib/aliastab.js';
 import * as T from './lib/transfer.js';
 import * as SP from './lib/syncpanel.js';
 import * as C from './lib/chrome.js';
@@ -244,15 +245,25 @@ function viewTimeline() {
     </div>`).join('')}</div>`;
 }
 
+// Which Kin knows which alias (the grid is shared by every Kin app).
+function viewAliases() { return AT.aliasTabHtml({ aliases: app.aliases, kins: app.kins, kinId: app.kinId }); }
+const aliasGrid = {
+  get aliases() { return app.aliases; },
+  get kins() { return app.kins; },
+  toast,
+  rerender: () => render(),
+  save: (list) => saveAliases(list),
+};
+view.addEventListener('click', (e) => { if (app.tab === 'aliases') AT.aliasTabEvent(e, aliasGrid); });
+view.addEventListener('change', (e) => { if (app.tab === 'aliases') AT.aliasTabEvent(e, aliasGrid); });
+
 function viewBringIn() {
   const you = A.liveAliases(app.aliases);
   return `<div class="card"><h2>Bring in from your other apps</h2>
     ${panel.key ? '<p class="muted small">Sync is on, so people and characters come in from your other apps by themselves. Press <b>Sync now</b> in Settings to fetch the latest.</p>' : `<p class="muted small">Press <b>Copy everything</b> in The Other Life of a Kin (or Random Events, Secrets, Secrets), then <b>Paste</b> here. Your own names are never added as people in her life.</p>
     <div class="row"><button class="btn primary" data-paste>Paste</button><button class="btn" data-pull>Pull from shared folder</button><button class="btn" data-copy>Copy everything</button></div>
     ${app.pasteBox ? `<p class="small muted" style="margin:8px 0 4px">This device won't let the app read the clipboard directly. ${esc(T.pasteHint())}: it imports as soon as it lands.</p><textarea id="pasteTarget" placeholder="Paste here"></textarea>` : ''}`}
-    <h3 style="margin-top:12px">You (the person she chats with)</h3>
-    ${you.length ? you.map((a) => `<div class="row" data-aid="${esc(a.id)}"><span class="grow"><b>${esc(a.name)}</b>${a.fullName ? ` <span class="muted small">${esc(a.fullName)}</span>` : ''}${a.aka ? ` <span class="muted small">also ${esc(a.aka)}</span>` : ''}</span><button class="btn ghost danger" data-del-alias>Remove</button></div>`).join('') : '<p class="muted small">No names yet. Paste brings them in, or add one below. She is told these are you, never someone in her life.</p>'}
-    <div class="row"><input type="text" id="newAlias" class="grow" maxlength="60" placeholder="Your name, e.g. Ben"><button class="btn" data-add-alias>Add</button></div></div>`;
+    <p class="small muted" style="margin-top:12px">You have ${you.length} alias${you.length === 1 ? '' : 'es'} (the characters you chat as). Add, edit and choose which Kins know each one on the Aliases tab. Your own names are never added as people in her life.</p><div class="row"><button class="btn" data-tab-go="aliases">Open Aliases</button></div></div>`;
 }
 
 function viewPeople() {
@@ -305,7 +316,7 @@ function render() {
   chrome.setTab(app.tab);
   drawStatus();
   if (!app.kinId || !app.loaded) { if (!view.querySelector('.card')) view.innerHTML = '<p class="muted pad">Loading…</p>'; if (!app.loaded) return; }
-  view.innerHTML = { now: viewNow, timeline: viewTimeline, people: viewPeople, settings: viewSettings, how: viewHow }[app.tab]();
+  view.innerHTML = { now: viewNow, timeline: viewTimeline, people: viewPeople, aliases: viewAliases, settings: viewSettings, how: viewHow }[app.tab]();
   if (app.tab === 'settings') drawSync();
 }
 
@@ -346,14 +357,14 @@ onKins = (m) => {
 };
 const chrome = C.mountChrome({
   host: document.getElementById('chrome'), title: 'Relationships', tab: 'now',
-  tabs: [['now', 'Now'], ['timeline', 'Timeline'], ['people', 'People'], ['settings', 'Settings'], ['how', 'How to use']],
+  tabs: [['now', 'Now'], ['timeline', 'Timeline'], ['people', 'People'], ['aliases', 'Aliases'], ['settings', 'Settings'], ['how', 'How to use']],
   onKin: (id) => loadKin(id),
   onAlias: async (id) => { app.myAlias = id; await writeFile(C.MY_ALIAS_FILE, { id }); toast('Saved. Your Kin will be told you are chatting as this alias.'); },
-  onTab: (t) => { app.tab = t; render(); if (t !== 'settings' && t !== 'people' && t !== 'how') reloadState().then(render); },
+  onTab: (t) => { app.tab = t; render(); if (t !== 'settings' && t !== 'people' && t !== 'how' && t !== 'aliases') reloadState().then(render); },
 });
 async function loadMyAlias() {
   try { app.myAlias = (await readFile(C.MY_ALIAS_FILE, null))?.id || ''; } catch { /* keep */ }
-  app.myAlias = chrome.setAliases(app.aliases, app.myAlias);
+  app.myAlias = chrome.setAliases(app.aliases, app.myAlias, app.kinId);
 }
 function drawStatus() {
   if (!app.kinId || !app.loaded) return chrome.setStatus('busy', 'Loading…');
@@ -368,7 +379,7 @@ function drawStatus() {
 function viewHow() {
   return C.howToHtml({ app: 'relationships', name: 'Relationships',
     basics: [
-      'Pick your Kin at the top (Working Kin) and who you are chatting as (My alias).',
+      'Pick your Kin at the top (Working Kin) and who you are chatting as (My alias). The Aliases tab says which Kins know which alias.',
       'Open Settings and choose a level. Off means nothing happens, Life only, Social and Full add more. New Kins start Off.',
       'Leave "Ask me first" on. When something happens in her life it appears on Now, and you press Approve or Veto.',
       'The Timeline keeps what happened. People holds the people in her life; add them by hand or bring them in from the other apps.',
@@ -385,7 +396,7 @@ function viewHow() {
 async function saveAliases(list) {
   app.aliases = list;
   await writeFile('aliases.json', A.aliasFile(list));
-  app.myAlias = chrome.setAliases(app.aliases, app.myAlias);
+  app.myAlias = chrome.setAliases(app.aliases, app.myAlias, app.kinId);
 }
 
 // Merge people into every attached Kin the transfer has a circle for; the current Kin's config is kept in memory.
@@ -396,7 +407,7 @@ async function importFor(kinCircles) {
     if (!people || !people.length) continue;
     const isCur = kin.id === app.kinId;
     const cfg = isCur ? app.cfg : E.normalizeConfig(await readFile(paths(kin.id).config, null));
-    const r = E.importPeople(cfg, people, app.aliases);
+    const r = E.importPeople(cfg, people, A.aliasesForKin(app.aliases, kin.id));
     added.added += r.added; added.updated += r.updated; added.skipped += r.skipped;
     if (r.added || r.updated) await writeFile(paths(kin.id).config, cfg);
   }
@@ -445,17 +456,6 @@ view.addEventListener('click', async (e) => {
     const circles = { [app.kinId]: { kinName: kinName(), people: app.cfg.people.map((p) => ({ name: p.name, relation: p.note || p.relation, blurb: p.description })) } };
     const text = T.buildTransfer({ from: 'relationships', aliases: app.aliases, circles });
     return toast((await T.copyText(text)) ? 'Copied. Open another Kin app and press Paste.' : "Couldn't copy here. Try again.");
-  }
-  if (t.hasAttribute('data-add-alias')) {
-    const name = document.getElementById('newAlias').value.trim();
-    if (!name) return;
-    await saveAliases(A.mergeAliases(app.aliases, [A.newAlias(name)]).aliases);
-    return render();
-  }
-  if (t.hasAttribute('data-del-alias')) {
-    const id = t.closest('[data-aid]').dataset.aid;
-    await saveAliases(app.aliases.map((a) => (a.id === id ? { ...a, deleted: true, updatedAt: new Date().toISOString() } : a)));
-    return render();
   }
   if (t.dataset.act) return act(t.dataset.act, t.dataset.id ? { id: t.dataset.id } : {});
   if (t.dataset.tabGo) { app.tab = t.dataset.tabGo; return render(); }

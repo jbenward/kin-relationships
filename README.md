@@ -12,6 +12,7 @@ Give your Kin a life of her own between chats. Come back after a day or two and 
 ## Features
 
 - **Same header in every app.** Working Kin (listed A to Z, opens on the Kin you came from), My alias, a coloured status pill (green fine, purple working, amber waiting for you, red needs attention), and a **How to use** tab with the basics and tips for getting the most out of the app together with the others.
+- **Aliases tab: which Kin knows you as whom.** A grid with one row per alias and one column per Kin. Tick the Kins that know an alias (All and None tick a whole row). A Kin is only told about, and only matches names to, the aliases ticked for her, so if several Bens exist and only one is ticked for Abella, "Ben" means that one. Every alias starts ticked for every Kin (and so does a Kin you add later) until you untick, so nothing changes by itself. The ticks sync with your aliases by Kin id, scrambled with your sync key like everything else.
 - **Levels per Kin**: Off, Life only (job, family, health), Social (friends, new people), Full (dating, breakups, infidelity). A Pause button is always on the Now tab.
 - **Her personality decides**: the app asks her, in character, and most days nothing happens. The rules (levels, one step at a time, pacing, infidelity only inside an existing relationship) are enforced in code, whatever she answers.
 - **Storylines move in stages** over days, such as spark, talking, flirting, dating.

@@ -22,7 +22,7 @@ import {
   newId,
 } from './screen/lib/engine.js';
 import * as k from './src/kin.js';
-import { readAliasFile } from './screen/lib/aliases.js';
+import { readAliasFile, aliasesForKin, activeAliasFor } from './screen/lib/aliases.js';
 import { publish, publishSecrets, readReplies } from './src/feed.js';
 import { syncPut, syncList, loadKey } from './src/sync.js';
 import { KIND, buildPayload, buildInbox } from './src/hub.js';
@@ -32,10 +32,12 @@ const ALIASES_FILE = 'aliases.json';
 export const SHARING_FILE = 'sharing.json';
 const extrasOn = () => normalizePeopleSharing(k.readJson('people-sync.json', null)).extras === true;
 const feedFor = (cfg) => effectiveFeed(cfg.settings.feed, normalizeSharing(k.readJson(SHARING_FILE, null)));
-// The alias picked under "My alias" comes first and is marked, so the Kin knows who she is talking to right now.
-const loadAliases = () => {
-  const list = readAliasFile(k.readJson(ALIASES_FILE, null));
-  const id = k.readJson('my-alias.json', null)?.id;
+// The aliases this Kin knows (see the Aliases tab). The one picked under "My alias" comes first and is marked, so the Kin
+// knows who she is talking to right now; if she doesn't know it, her first alias A to Z is marked instead.
+const loadAliases = (kinId) => {
+  const all = readAliasFile(k.readJson(ALIASES_FILE, null));
+  const list = kinId ? aliasesForKin(all, kinId) : all;
+  const id = kinId ? activeAliasFor(all, kinId, k.readJson('my-alias.json', null)?.id) : k.readJson('my-alias.json', null)?.id;
   const mine = list.find((a) => a.id === id && !a.deleted);
   return mine ? [{ ...mine, active: true }, ...list.filter((a) => a !== mine)] : list;
 };
@@ -64,7 +66,7 @@ function syncNote(kinId, ctx) {
   const s = ctx.cfg.settings;
   const active = s.level !== 'off' && !s.paused && (ctx.st.threads.length > 0);
   if (!active) return k.tell(kinId, 'cleared', { key: NOTE_KEY, ttlHours: 0 });
-  k.tell(kinId, buildLifeNote(ctx.cfg, ctx.st, loadAliases()), { key: NOTE_KEY, ttlHours: s.ttlHours });
+  k.tell(kinId, buildLifeNote(ctx.cfg, ctx.st, loadAliases(kinId)), { key: NOTE_KEY, ttlHours: s.ttlHours });
 }
 
 function lapse(st, now = Date.now()) {
@@ -92,7 +94,7 @@ export function checkKin(kinId, { force = false } = {}) {
   }
   let answer;
   try {
-    answer = k.ask(kinId, buildDevelopmentQuestion(cfg, st, loadAliases()));
+    answer = k.ask(kinId, buildDevelopmentQuestion(cfg, st, loadAliases(kinId)));
   } catch {
     save(kinId, ctx);
     return `${kinId}: no answer`;
