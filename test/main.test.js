@@ -115,3 +115,15 @@ test('a hidden person inside a covered hidden storyline gets no card of their ow
   const st = { people: [{ id: 'h-1', name: 'Dev Patel', revealed: '' }, { id: 'h-2', name: 'Sam', revealed: '' }] };
   assert.deepEqual(H.cardsToShow(st, ['dev']).map((p) => p.name), ['Sam']);
 });
+
+test('the run leaves lines in the app log: a Kin\'s lines carry her name, sizes only, never what was said', () => {
+  const dir = setup({ level: 'social' });
+  run(dir, { trigger: 'schedule' }, { FAKE_ASK: ANSWER });
+  const file = join(dir, 'files/sync/log.json');
+  assert.ok(existsSync(file), 'sync/log.json was written');
+  const lines = JSON.parse(readFileSync(file, 'utf8')).lines;
+  assert.ok(lines.some((l) => /^Run started: schedule/.test(l.t) && !l.kin), 'a general line about the run');
+  const asked = lines.find((l) => /^Asked a question/.test(l.t));
+  assert.ok(asked && asked.kin, 'the ask is logged with her name');
+  assert.ok(!JSON.stringify(lines).includes('coffee'), 'what the Kin said never reaches the log');
+});

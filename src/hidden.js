@@ -24,7 +24,7 @@ export function syncHidden(kins, extras) {
     const lookVals = looks.filter((x) => x.id.endsWith(`-${sid}`) && x.id !== `${APP}-${sid}`).map((x) => x.value);
     lookVals.push({ looks: mine[kin.id] || [] });
     const st = mergeState(it, lookVals);
-    if (st.people.length) out[kin.id] = st;
+    if (st.people.length) { out[kin.id] = st; k.log(`Hidden people for this Kin: ${st.people.length} (${st.people.map((x) => k.cov(x.name || x.label || x.id)).join(', ')})`, { kin: kin.id, hid: true }); }
     if (mine[kin.id]?.length) syncPut(APP, kin.id, LOOK_KIND, `${APP}-${sid}`, { v: 1, kinId: kin.id, updatedAt: new Date().toISOString(), looks: mine[kin.id] });
   }
   k.writeJson(HIDDEN_FILE, { kins: out });
