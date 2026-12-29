@@ -28,6 +28,7 @@ import { readAliasFile, aliasesForKin, activeAliasFor } from './screen/lib/alias
 import { publish, publishSecrets, publishClues, readReplies, readAffairs } from './src/feed.js';
 import { syncPut, syncList, loadKey, setSyncLogger } from './src/sync.js';
 import { KIND, buildPayload, buildInbox } from './src/hub.js';
+import { settle, dropGone } from './src/gone.js';
 import { syncHidden, revealHidden } from './src/hidden.js';
 import { normalizeSharing as normalizePeopleSharing } from './screen/lib/sharing.js';
 
@@ -154,9 +155,11 @@ function syncPeople() {
       k.writeJson('sync/rel-private-live.json', { live: false });
     }
     try { syncHidden(kins, sharing.extras); } catch { /* the rest of the sync goes on */ }
-    syncPut('relationships', first, KIND, 'relationships', buildPayload({ app: 'relationships', aliases: k.readJson(ALIASES_FILE, null), circles, sharing }));
+    // Deleted Kins: what other apps still hold for her is dropped here (see src/gone.js for how she is told from an unticked Kin).
     const items = syncList('relationships', first, KIND);
-    k.writeJson('sync/inbox.json', buildInbox({ app: 'relationships', items, sharing }));
+    const st = settle({ k, app: 'relationships', own: kins.map((x) => x.id), items, circles });
+    syncPut('relationships', first, KIND, 'relationships', buildPayload({ app: 'relationships', aliases: k.readJson(ALIASES_FILE, null), circles: st.circles, kins, sharing }));
+    k.writeJson('sync/inbox.json', dropGone(buildInbox({ app: 'relationships', items, sharing }), st.gone));
     k.writeJson('sync/last.json', { at: new Date().toISOString(), note: items.some((i) => i.id !== 'relationships') ? 'other apps found' : 'no other app has shared yet' });
     return 'Synced.';
   } catch (e) {
