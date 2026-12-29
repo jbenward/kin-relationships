@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.1
+
+- Kins deleted from your account are cleared out of sync. Each app now shares which Kins it is attached to; a Kin that none of your apps lists, for a full day, counts as deleted. Her people leave the sync (kept in sync/forgotten.json, and brought back if she returns) and you are told once. A Kin only unticked in one app is never touched, and nothing is cleared if a Kin list failed to load or an app has not updated yet.
+
 ## 0.9.0
 
 - The people your Kin keeps private (named in Intimacy Tracker) can now show here as "Kept private", with Look and Snoop buttons. A Look or Snoop counts in all three apps: she is told once and the person is uncovered everywhere. Needs both **Also sync private story details** here and the matching box in Intimacy Tracker; both are off by default.
