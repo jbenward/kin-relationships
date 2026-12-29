@@ -46,6 +46,16 @@ export function writeJson(path, value) {
   kin(['files', 'put', path, '-'], { input: JSON.stringify(value, null, 2) });
 }
 
+/** Every file path the program holds (kin files ls prints size, tab, path). */
+export function listNames() {
+  const out = kin(['files', 'ls'], { allowFail: true });
+  return out ? String(out).split('\n').map((l) => l.split('\t').pop().trim()).filter(Boolean) : [];
+}
+
+export function removeFile(path) {
+  kin(['files', 'rm', path], { allowFail: true });
+}
+
 export function tell(kinId, fact, { key, ttlHours, reachOut } = {}) {
   const args = ['tell', fact, '--kin', kinId];
   if (key) args.push('--key', key);
