@@ -1,10 +1,28 @@
 // Thin wrapper around the platform's `kin` command, which is on PATH inside a run.
 // KIN_CMD can point at another command (tests use a fake).
 import { execFileSync } from 'node:child_process';
+import { noteCall, setRunner, setKinNames, setNameLoader, log, cov, flush } from './runlog.js';
+export { log, cov };
 
 const CMD = process.env.KIN_CMD || 'kin';
 
-export function kin(args, { input, allowFail = false } = {}) {
+/** Runs `kin <args>` and leaves a line about it in the app log (what it was and how big, never what was in it). */
+export function kin(args, opts = {}) {
+  if (args[0] === 'end') flush(); // nothing is asked of the platform after `end`
+  const t0 = Date.now();
+  try {
+    const out = raw(args, opts);
+    noteCall(args, { ms: Date.now() - t0, out, allowFail: opts.allowFail });
+    return out;
+  } catch (err) {
+    noteCall(args, { ms: Date.now() - t0, err, allowFail: opts.allowFail });
+    throw err;
+  }
+}
+setRunner((args, input) => raw(input != null && args[1] === 'put' ? [...args, '-'] : args, { input }));
+setNameLoader(() => listKins());
+
+function raw(args, { input, allowFail = false } = {}) {
   try {
     // Windows can't start a .mjs file directly (tests use one), so run it through node.
     const [cmd, argv] = /\.mjs$/.test(CMD) ? [process.execPath, [CMD, ...args]] : [CMD, args];
@@ -26,6 +44,7 @@ export function listKins() {
   if (!out) return [];
   try {
     const list = JSON.parse(out);
+    setKinNames(list);
     return Array.isArray(list) ? list.filter((k) => k && k.id) : [];
   } catch {
     return [];

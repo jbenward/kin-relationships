@@ -26,15 +26,11 @@ import {
 import * as k from './src/kin.js';
 import { readAliasFile, aliasesForKin, activeAliasFor } from './screen/lib/aliases.js';
 import { publish, publishSecrets, publishClues, readReplies, readAffairs } from './src/feed.js';
-import { syncPut, syncList, loadKey, setSyncLogger } from './src/sync.js';
+import { syncPut, syncList, loadKey } from './src/sync.js';
 import { KIND, buildPayload, buildInbox } from './src/hub.js';
 import { settle, dropGone } from './src/gone.js';
 import { syncHidden, revealHidden } from './src/hidden.js';
 import { normalizeSharing as normalizePeopleSharing } from './screen/lib/sharing.js';
-
-import { addLine, LOG_FILE } from './screen/lib/synclog.js';
-// Every call to the sync server leaves one line in sync/log.json (the screen shows it under Settings). Never more than 50 lines.
-setSyncLogger((text) => { try { k.writeJson(LOG_FILE, addLine(k.readJson(LOG_FILE, null), text)); } catch { /* the log is a courtesy */ } });
 
 const ALIASES_FILE = 'aliases.json';
 export const SHARING_FILE = 'sharing.json';
@@ -140,7 +136,7 @@ const kinIdFrom = (msg) => msg.kin || msg.input?.kin || null;
  *  People only: no storylines, no secrets. The screen applies the inbox with its own import, so nothing is overwritten. */
 function syncPeople() {
   try {
-    if (!loadKey()) return 'Sync is off: make or paste a sync key on the screen first.';
+    if (!loadKey()) { k.log('Sync is off (no sync key).'); return 'Sync is off: make or paste a sync key on the screen first.'; }
     const sharing = normalizePeopleSharing(k.readJson('people-sync.json', null));
     const kins = k.listKins();
     const first = kins[0]?.id || '-';
@@ -161,8 +157,10 @@ function syncPeople() {
     syncPut('relationships', first, KIND, 'relationships', buildPayload({ app: 'relationships', aliases: k.readJson(ALIASES_FILE, null), circles: st.circles, kins, sharing }));
     k.writeJson('sync/inbox.json', dropGone(buildInbox({ app: 'relationships', items, sharing }), st.gone));
     k.writeJson('sync/last.json', { at: new Date().toISOString(), note: items.some((i) => i.id !== 'relationships') ? 'other apps found' : 'no other app has shared yet' });
+    k.log('Synced people and aliases with the server.');
     return 'Synced.';
   } catch (e) {
+    k.log(`Sync did not work: ${String(e.message || e).slice(0, 100)}`, { bad: true });
     return `Sync did not work: ${String(e.message || e).slice(0, 120)}`;
   }
 }
@@ -171,6 +169,7 @@ function onRevealHidden(msg) {
   const kinId = kinIdFrom(msg);
   if (!kinId || !msg.input?.id) return k.end('No person given.', { failed: true });
   if (!extrasOn()) return k.end('Hidden people are off: tick "Also sync private story details" in Settings.', { failed: true });
+  k.log(`Uncovering ${k.cov(String(msg.input.id))} (${msg.input.mode === 'look' ? 'look' : 'snoop'})`, { kin: kinId, hid: true });
   k.end(revealHidden(kinId, String(msg.input.id), msg.input.mode === 'look' ? 'look' : 'snoop'));
 }
 
@@ -189,8 +188,11 @@ function onSchedule() {
   let left = 0;
   for (const x of kins) {
     if (Date.now() - started > RUN_BUDGET_MS) { left += 1; continue; }
-    notes.push(checkKin(x.id));
+    const r = checkKin(x.id);
+    notes.push(r);
+    k.log(r.replace(/^[^:]*: /, ''), { kin: x.id, bad: /failed|no answer/i.test(r) });
   }
+  if (left) k.log(`Out of time: ${left} Kin${left === 1 ? '' : 's'} left for the next run.`);
   if (left) notes.push(`${left} Kin${left === 1 ? '' : 's'} left for the next run`);
   k.end(kins.length ? notes.join('; ') : 'No Kins attached yet.');
 }
@@ -273,6 +275,7 @@ export function main(raw) {
     return k.end('Could not read the trigger.', { failed: true });
   }
   process.env.KIN_SYNC_SRC = msg.trigger === 'action' ? 'user' : 'auto';
+  k.log(`Run started: ${msg.trigger === 'action' ? `action ${msg.action || '?'} (from the screen or a Kin)` : msg.trigger || 'unknown trigger'}`, { kin: msg.trigger === 'action' ? kinIdFrom(msg) : '' });
   try {
     if (msg.trigger === 'schedule') return onSchedule();
     if (msg.trigger === 'action') {
@@ -288,6 +291,7 @@ export function main(raw) {
     }
     k.end(`Nothing to do for ${msg.trigger || 'this trigger'}.`);
   } catch (err) {
+    k.log(`Run failed: ${String(err.message || err).slice(0, 100)}`, { bad: true });
     k.end(String(err.message || err).slice(0, 500), { failed: true });
   }
 }

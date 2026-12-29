@@ -5,16 +5,15 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as k from './kin.js';
+import { log } from './runlog.js';
 import { normalizeKey } from '../screen/lib/synckey.js';
 
 export const SYNC_HOST = 'kin-sync.kinapps-sync.workers.dev';
 export const KEY_FILE = 'sync/key.json';
 const VERSION = (() => { try { return String(JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version || ''); } catch { return ''; } })();
 const CHILD = fileURLToPath(new URL('./sync-child.mjs', import.meta.url));
-let logger = null;
-/** The app's main.js sets this once so every server call leaves a line in the sync log (screen/lib/synclog.js). */
-export const setSyncLogger = (fn) => { logger = fn; };
-const note = (t) => { try { if (logger && t) logger(String(t)); } catch { /* a log must never stop a run */ } };
+// Every server call leaves a line in the app log. A per-Kin item names her; the app-wide ones don't.
+const note = (t, kin = '', hid = false) => { if (t) log(String(t), { kin, hid: hid === true, bad: /refused|could not|unknown/i.test(String(t)) }); };
 const why = (e) => `Could not run the sync helper: ${String(e?.message || e).split('\n')[0].slice(0, 80)}`;
 
 
@@ -46,7 +45,7 @@ export function syncPut(app, kinId, kind, id, value) {
   if (!key) return false;
   try {
     const r = call({ op: 'put', key, app, kinId, kind, id, value });
-    note(r.log);
+    note(r.log, value && value.kinId === kinId ? kinId : '', r.hid);
     return r.ok === true;
   } catch (e) {
     note(why(e));
@@ -60,7 +59,7 @@ export function syncList(app, kinId, kind) {
   if (!key) return [];
   try {
     const r = call({ op: 'list', key, app, kinId, kind });
-    note(r.log);
+    note(r.log, '', r.hid);
     return Array.isArray(r.items) ? r.items : [];
   } catch (e) {
     note(why(e));
