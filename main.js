@@ -28,7 +28,8 @@ import { readAliasFile, aliasesForKin, activeAliasFor } from './screen/lib/alias
 import { publish, publishSecrets, publishClues, readReplies, readAffairs } from './src/feed.js';
 import { syncPut, syncList, loadKey } from './src/sync.js';
 import { KIND, buildPayload, buildInbox } from './src/hub.js';
-import { settle, dropGone } from './src/gone.js';
+import { settle, dropGone, runArchiveSync, localIdsSync } from './src/gone.js';
+import { SPEC as ARCHIVE_SPEC } from './src/archive-spec.js';
 import { syncHidden, revealHidden } from './src/hidden.js';
 import { normalizeSharing as normalizePeopleSharing } from './screen/lib/sharing.js';
 
@@ -153,7 +154,9 @@ function syncPeople() {
     try { syncHidden(kins, sharing.extras); } catch { /* the rest of the sync goes on */ }
     // Deleted Kins: what other apps still hold for her is dropped here (see src/gone.js for how she is told from an unticked Kin).
     const items = syncList('relationships', first, KIND);
-    const st = settle({ k, app: 'relationships', own: kins.map((x) => x.id), items, circles });
+    const st = settle({ k, app: 'relationships', own: kins.map((x) => x.id), items, circles, localIds: localIdsSync(k, ARCHIVE_SPEC) });
+    const moved = runArchiveSync({ k, spec: ARCHIVE_SPEC, gone: st.gone, restore: st.restoreIds, kinNames: st.kinNames });
+    if (moved.problems.length) k.writeJson('sync/archive-problems.json', { at: new Date().toISOString(), problems: moved.problems });
     syncPut('relationships', first, KIND, 'relationships', buildPayload({ app: 'relationships', aliases: k.readJson(ALIASES_FILE, null), circles: st.circles, kins, sharing }));
     k.writeJson('sync/inbox.json', dropGone(buildInbox({ app: 'relationships', items, sharing }), st.gone));
     k.writeJson('sync/last.json', { at: new Date().toISOString(), note: items.some((i) => i.id !== 'relationships') ? 'other apps found' : 'no other app has shared yet' });
